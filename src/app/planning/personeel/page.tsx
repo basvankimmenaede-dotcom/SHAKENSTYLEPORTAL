@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { requirePlanningUser } from '@/lib/auth';
+import PersonnelCopyButton from '@/components/PersonnelCopyButton';
+import styles from './page.module.css';
 import {
-  getPlanningPersonnelMembers,
   getPlanningPersonnelAssignments,
   getPlanningPersonnelProject,
   getPlanningPersonnelSubproject,
@@ -12,7 +13,7 @@ import {
 type SearchParams = Record<string, string | string[] | undefined>;
 const dayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' });
 const timeFormatter = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit' });
-const labelFormatter = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const labelFormatter = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', weekday: 'short', day: 'numeric', month: 'short' });
 
 function dayKey(date: Date) {
   const values = Object.fromEntries(dayFormatter.formatToParts(date).map((part) => [part.type, part.value]));
@@ -44,7 +45,7 @@ function dateValue(value?: string | null) {
 function duration(seconds: number | null) {
   if (seconds === null) return '—';
   const minutes = Math.round(seconds / 60);
-  return Math.floor(minutes / 60) + ' u ' + String(minutes % 60).padStart(2, '0') + ' m';
+  return Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0');
 }
 function timeRange(start: number, end: number) {
   const startDate = new Date(start);
@@ -110,44 +111,50 @@ async function loadDetails<T>(ids: number[], fetcher: (id: number) => Promise<T 
   return { result, failed };
 }
 
-const inputStyle = { padding: '10px 12px', border: '1px solid #d6dbe0', borderRadius: 8, width: '100%', fontSize: 'inherit', color: 'inherit', background: 'transparent' } as const;
+
+function roleName(item: RentmanPersonnelAssignment) {
+  return item.function?.name || item.function?.displayname || 'Onbekende functie';
+}
+function groupName(item: RentmanPersonnelAssignment) {
+  const group = item.function?.group;
+  return typeof group === 'object' && group ? group.name || group.displayname || '' : '';
+}
+function dayLabel(day: string) {
+  return labelFormatter.format(new Date(day + 'T12:00:00Z'));
+}
 
 export default async function PersonnelPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requirePlanningUser();
   const params = await searchParams;
   const today = dayKey(new Date());
   const start = valueOf(params.start) || today;
-  const end = valueOf(params.end) || (validDate(start) ? addDays(start, 29) : today);
+  const end = valueOf(params.end) || (validDate(start) ? addDays(start, 6) : today);
+  const selectedFunction = valueOf(params.function) || 'all';
   const query = valueOf(params.person).trim().slice(0, 200);
+  const normalized = query.toLocaleLowerCase('nl');
   const rangeValid = validDate(start) && validDate(end) && end >= start && Date.parse(end) - Date.parse(start) <= 92 * 86400000;
   let error = '';
-  let members: RentmanPersonnelMember[] = [];
-  try {
-    members = (await getPlanningPersonnelMembers()).sort((a, b) => crewName(a).localeCompare(crewName(b), 'nl'));
-  } catch {
-    error = 'De Rentman-medewerkers konden niet worden geladen.';
-  }
-  const normalized = query.toLocaleLowerCase('nl');
-  const matches = query ? members.filter((member) => crewName(member).toLocaleLowerCase('nl').includes(normalized)) : [];
-  const exact = members.find((member) => String(member.id) === query || (crewName(member) + ' (#' + member.id + ')').toLocaleLowerCase('nl') === normalized);
-  const exactNames = members.filter((member) => crewName(member).toLocaleLowerCase('nl') === normalized);
-  const person = exact ?? (exactNames.length === 1 ? exactNames[0] : matches.length === 1 ? matches[0] : null);
-  const personLabel = person ? crewName(person) + ' (#' + person.id + ')' : query;
-
-  const assignments = person && rangeValid && !error
-    ? await getPlanningPersonnelAssignments(person.id, start, end).catch(() => {
-        error = 'De personeelsplanning kon niet worden geladen. Probeer het opnieuw.';
+  const assignments = rangeValid
+    ? await getPlanningPersonnelAssignments(null, start, end).catch(() => {
+        error = 'De Rentman-personeelsplanning kon niet worden geladen.';
         return [];
       })
     : [];
-  const rows = assignments.flatMap((item) => {
+  const allRows = assignments.flatMap((item) => {
     const timing = shiftTiming(item);
-    if (!timing) return [];
+    const member = item.crewmember;
+    if (!timing || !member?.id) return [];
     const day = dayKey(new Date(timing.start));
     if (day < start || day > end) return [];
-    return [{ item, timing, day, projectId: pathId(item.function?.project), subprojectId: pathId(item.function?.subproject) }];
+    return [{ item, member, timing, day, role: roleName(item), projectId: pathId(item.function?.project), subprojectId: pathId(item.function?.subproject) }];
   }).sort((a, b) => a.timing.start - b.timing.start || a.item.id - b.item.id);
 
+  const functions = [...new Set(allRows.map((row) => row.role))].sort((a, b) => a.localeCompare(b, 'nl'));
+  if (selectedFunction !== 'all' && !functions.includes(selectedFunction)) functions.push(selectedFunction);
+  const rows = allRows.filter((row) =>
+    (selectedFunction === 'all' || row.role === selectedFunction)
+    && (!normalized || crewName(row.member).toLocaleLowerCase('nl').includes(normalized) || String(row.member.id) === query)
+  );
   const projectIds = [...new Set(rows.flatMap((row) => row.projectId === null ? [] : [row.projectId]))];
   const subprojectIds = [...new Set(rows.flatMap((row) => row.subprojectId === null ? [] : [row.subprojectId]))];
   const [projects, subprojects] = await Promise.all([
@@ -155,97 +162,139 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
     loadDetails(subprojectIds, getPlanningPersonnelSubproject),
   ]);
   const visible = rows.filter((row) => row.subprojectId === null || subprojects.result.get(row.subprojectId)?.status !== '/statuses/2');
-  const days = new Map<string, typeof visible>();
-  for (const row of visible) days.set(row.day, [...(days.get(row.day) ?? []), row]);
-  const unknownTravel = visible.filter((row) => row.timing.travel === null).length;
-  const workSeconds = visible.reduce((sum, row) => sum + (row.timing.work ?? 0), 0);
-  const travelSeconds = visible.reduce((sum, row) => sum + (row.timing.travel ?? 0), 0);
-  const totalSeconds = visible.reduce((sum, row) => sum + row.timing.total, 0);
-  const hasOverlap = (row: typeof visible[number]) => visible.some((other) => other.item.id !== row.item.id && row.timing.start < other.timing.end && row.timing.end > other.timing.start);
+  const people = new Map<number, { member: RentmanPersonnelMember; shifts: typeof visible }>();
+  for (const row of visible) {
+    const current = people.get(row.member.id);
+    if (current) current.shifts.push(row);
+    else people.set(row.member.id, { member: row.member, shifts: [row] });
+  }
+  const groups = [...people.values()].sort((a, b) => crewName(a.member).localeCompare(crewName(b.member), 'nl'));
+  const colleaguesByFunction = new Map<number, Map<number, string>>();
+  for (const row of allRows) {
+    const functionId = row.item.function?.id;
+    if (!functionId) continue;
+    const colleagues = colleaguesByFunction.get(functionId) ?? new Map<number, string>();
+    colleagues.set(row.member.id, crewName(row.member));
+    colleaguesByFunction.set(functionId, colleagues);
+  }
+
+  function details(row: typeof visible[number]) {
+    const project = row.projectId === null ? null : projects.result.get(row.projectId);
+    const subproject = row.subprojectId === null ? null : subprojects.result.get(row.subprojectId);
+    const location = subproject?.location || project?.location;
+    const address = [[location?.visit_street, location?.visit_number].filter(Boolean).join(' '), [location?.visit_postalcode, location?.visit_city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const name = project?.name || subproject?.name || 'Project #' + (row.projectId ?? '—');
+    const locationName = location?.displayname || location?.name || '';
+    const colleagues = [...(colleaguesByFunction.get(row.item.function?.id ?? 0) ?? new Map<number, string>()).entries()]
+      .filter(([id]) => id !== row.member.id).map(([, name]) => name).sort((a, b) => a.localeCompare(b, 'nl'));
+    return { name, number: project?.number, locationName, city: location?.visit_city || '', address, colleagues, group: groupName(row.item) };
+  }
+
+  function hasOverlap(row: typeof visible[number]) {
+    return allRows.some((other) => other.member.id === row.member.id && other.item.id !== row.item.id && row.timing.start < other.timing.end && row.timing.end > other.timing.start);
+  }
+
+  function whatsappText(member: RentmanPersonnelMember, shifts: typeof visible) {
+    const lines = ['*Planning – ' + crewName(member) + '*', start.split('-').reverse().join('-') + ' t/m ' + end.split('-').reverse().join('-')];
+    if (selectedFunction !== 'all') lines.push('Functie: ' + selectedFunction);
+    let previousDay = '';
+    for (const row of shifts) {
+      const info = details(row);
+      if (row.day !== previousDay) {
+        lines.push('', '*' + dayLabel(row.day) + '*');
+        previousDay = row.day;
+      }
+      lines.push('• ' + timeRange(row.timing.start, row.timing.end) + ' – ' + [info.number ? '#' + info.number : '', info.name].filter(Boolean).join(' '));
+      lines.push('  ' + [row.role, info.group].filter(Boolean).join(' · '));
+      const place = [info.locationName, info.address || info.city].filter(Boolean).join(' – ');
+      if (place) lines.push('  ' + place);
+      if (row.timing.travel !== null) {
+        lines.push('  Werktijd: ' + timeRange(row.timing.workStart, row.timing.workEnd) + ' · reis: ' + duration(row.timing.travel) + (row.timing.travel > 0 ? ' (heen ' + duration(row.timing.outbound) + ', terug ' + duration(row.timing.inbound) + ')' : ''));
+      } else {
+        lines.push('  Reistijd niet gespecificeerd in de planning.');
+      }
+    }
+    const total = shifts.reduce((sum, row) => sum + row.timing.total, 0);
+    lines.push('', '*Totaal ingepland: ' + duration(total) + ' uur*');
+    return lines.join('\n');
+  }
 
   return (
-    <main className="container planningPage planningCompactPage">
-      <section className="planningCompactHeader">
-        <div><div className="eyebrowLink">Interne planning / Rentman</div><h1>Personeelsoverzicht</h1></div>
-        <div className="planningCompactActions"><Link href="/planning" className="button secondary">Terug naar planning</Link></div>
-      </section>
-      <section className="planningOpsCard" style={{ marginBottom: 16, padding: 18 }}>
-        <form method="get" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end' }}>
-          <label style={{ flex: '2 1 250px' }}>
-            <strong>Medewerker</strong>
-            <input style={inputStyle} name="person" list="personnel-names" defaultValue={personLabel} placeholder="Zoek op naam" autoComplete="off" required />
-            <datalist id="personnel-names">
-              {members.map((member) => <option key={member.id} value={crewName(member) + ' (#' + member.id + ')'} label={member.active === false ? 'Inactief' : undefined} />)}
-            </datalist>
-          </label>
-          <label style={{ flex: '1 1 145px' }}><strong>Van</strong><input style={inputStyle} type="date" name="start" defaultValue={start} required /></label>
-          <label style={{ flex: '1 1 145px' }}><strong>Tot en met</strong><input style={inputStyle} type="date" name="end" defaultValue={end} required /></label>
-          <button type="submit" className="button">Toon planning</button>
-        </form>
-        <p style={{ margin: '12px 0 0', fontSize: 13, opacity: .75 }}>Standaard de komende 30 dagen. Kies maximaal 93 kalenderdagen. Nachtdiensten tellen bij de startdatum.</p>
-      </section>
+    <main className={styles.page}>
+      <header className={styles.header}>
+        <div><span className={styles.eyebrow}>Planning</span><h1>Personeelsoverzicht</h1></div>
+        <Link href="/planning" className="button secondary">Terug naar planning</Link>
+      </header>
+      <form className={styles.filters} method="get">
+        <label><span>Functie</span>
+          <select name="function" defaultValue={selectedFunction}>
+            <option value="all">Alle functies</option>
+            {functions.map((role) => <option key={role} value={role}>{role}</option>)}
+          </select>
+        </label>
+        <label><span>Medewerker</span><input name="person" defaultValue={query} placeholder="Alle medewerkers" /></label>
+        <label><span>Van</span><input type="date" name="start" defaultValue={start} required /></label>
+        <label><span>Tot</span><input type="date" name="end" defaultValue={end} required /></label>
+        <button type="submit" className="button orange">Toepassen</button>
+      </form>
       {error ? <div className="notice">{error}</div> : null}
       {!rangeValid ? <div className="notice">Kies een geldige periode van maximaal 93 kalenderdagen.</div> : null}
-      {query && !person && !error ? (
-        <section className="planningOpsCard" style={{ padding: 18 }}>
-          <strong>{matches.length || exactNames.length ? 'Kies de juiste medewerker' : 'Geen medewerker gevonden'}</strong>
-          {(matches.length ? matches : exactNames).map((member) => (
-            <p key={member.id}><Link href={'/planning/personeel?' + new URLSearchParams({ person: String(member.id), start, end }).toString()}>{crewName(member)}{member.active === false ? ' (inactief)' : ''}</Link></p>
-          ))}
-        </section>
-      ) : null}
-      {!query && !error ? <div className="compactEmpty">Zoek een medewerker om de geplande klussen en reistijden te bekijken.</div> : null}
-      {person && rangeValid && !error ? (
+      {projects.failed || subprojects.failed ? <div className="notice">Sommige projectdetails zijn niet beschikbaar. Controleer locatie en projectstatus.</div> : null}
+      {!error && rangeValid ? (
         <>
-          <h2 style={{ margin: '20px 0 10px' }}>{crewName(person)}{person.active === false ? ' · inactief' : ''}</h2>
-          <section className="planningMetricStrip" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', marginBottom: 16 }}>
-            {[
-              ['Ingeplande dagen', String(days.size)],
-              ['Klussen / diensten', String(visible.length)],
-              ['Werkuren', (unknownTravel ? '≥ ' : '') + duration(workSeconds)],
-              ['Reisuren', (unknownTravel ? '≥ ' : '') + duration(travelSeconds)],
-              ['Totaal gepland', duration(totalSeconds)],
-            ].map(([label, value]) => <div key={label} className="planningMetricCard"><div><small>{label}</small><strong>{value}</strong></div></div>)}
-          </section>
-          {unknownTravel > 0 ? <div className="notice">Bij {unknownTravel} dienst(en) is de verdeling tussen werk en reizen niet betrouwbaar bekend. De werk- en reisuren tonen alleen de bekende uren.</div> : null}
-          {projects.failed || subprojects.failed ? <div className="notice">Niet alle project- of subprojectdetails konden worden opgehaald. Locatie of projectstatus kan ontbreken.</div> : null}
-          {visible.length === 0 ? <div className="compactEmpty">Geen ingeplande diensten in deze periode.</div> : null}
-          {[...days].map(([day, shifts]) => (
-            <section key={day} className="planningOpsCard" style={{ marginBottom: 14, padding: 16 }}>
-              <div className="planningOpsHeader">
-                <strong style={{ textTransform: 'capitalize' }}>{labelFormatter.format(new Date(day + 'T12:00:00Z'))}</strong>
-                <span>{shifts.length} dienst(en) · {duration(shifts.reduce((sum, row) => sum + row.timing.total, 0))}</span>
-              </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720, textAlign: 'left', fontSize: 14 }}>
-                  <thead><tr>{['Planning incl. reis', 'Klus / functie', 'Locatie', 'Werktijd', 'Reistijd', 'Totaal'].map((title) => <th key={title} style={{ padding: '10px 8px', borderBottom: '1px solid #d6dbe0', fontSize: 12 }}>{title}</th>)}</tr></thead>
-                  <tbody>
-                    {shifts.map((row) => {
-                      const project = row.projectId === null ? null : projects.result.get(row.projectId);
-                      const subproject = row.subprojectId === null ? null : subprojects.result.get(row.subprojectId);
-                      const location = subproject?.location || project?.location;
-                      const address = [[location?.visit_street, location?.visit_number].filter(Boolean).join(' '), [location?.visit_postalcode, location?.visit_city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-                      const group = row.item.function?.group;
-                      const groupName = typeof group === 'object' && group ? group.displayname || group.name : null;
-                      const overlap = hasOverlap(row);
-                      const cell = { padding: '13px 8px', borderBottom: '1px solid #e6e8eb', verticalAlign: 'top' } as const;
-                      return (
-                        <tr key={row.item.id}>
-                          <td style={cell}><strong>{timeRange(row.timing.start, row.timing.end)}</strong>{overlap ? <div style={{ color: '#b45309', fontSize: 12 }}>Overlap met andere dienst</div> : null}</td>
-                          <td style={cell}><strong>{project?.name || subproject?.name || 'Project #' + (row.projectId ?? '—')}</strong><div style={{ fontSize: 12, opacity: .75 }}>{[project?.number ? '#' + project.number : '', groupName, row.item.function?.name || row.item.function?.displayname].filter(Boolean).join(' · ')}</div></td>
-                          <td style={cell}><strong>{location?.displayname || location?.name || 'Locatie onbekend'}</strong><div style={{ fontSize: 12 }}>{address}</div></td>
-                          <td style={cell}>{row.timing.work === null ? '—' : <><strong>{timeRange(row.timing.workStart, row.timing.workEnd)}</strong><div style={{ fontSize: 12 }}>{duration(row.timing.work)}</div></>}</td>
-                          <td style={cell}><strong>{duration(row.timing.travel)}</strong><div style={{ fontSize: 12 }}>{transportLabel(row.item.transport)}</div>{row.timing.travel !== null ? <div style={{ fontSize: 12 }}>Heen {duration(row.timing.outbound)} · terug {duration(row.timing.inbound)}</div> : null}</td>
-                          <td style={cell}><strong>{duration(row.timing.total)}</strong></td>
+          <div className={styles.summary}>{groups.length} medewerkers · {visible.length} diensten · {dayLabel(start)} t/m {dayLabel(end)}</div>
+          {groups.length ? (
+            <section className={styles.tableCard}>
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead><tr>{['Datum', 'Project / locatie', 'Werktijd', 'Reistijd', 'Totaal'].map((title) => <th key={title} scope="col">{title}</th>)}</tr></thead>
+                  {groups.map(({ member, shifts }) => {
+                    const days = new Set(shifts.map((row) => row.day)).size;
+                    const total = shifts.reduce((sum, row) => sum + row.timing.total, 0);
+                    const work = shifts.reduce((sum, row) => sum + (row.timing.work ?? 0), 0);
+                    const travel = shifts.reduce((sum, row) => sum + (row.timing.travel ?? 0), 0);
+                    const unknown = shifts.some((row) => row.timing.travel === null);
+                    return (
+                      <tbody key={member.id}>
+                        <tr className={styles.personRow}>
+                          <td colSpan={5}>
+                            <div className={styles.personHeader}>
+                              <div><strong className={styles.personName}>{crewName(member)}</strong><span className={styles.personMeta}>{days} {days === 1 ? 'dag' : 'dagen'} · {shifts.length} {shifts.length === 1 ? 'klus' : 'klussen'}{unknown ? '' : ' · werk ' + duration(work) + ' · reis ' + duration(travel)}</span></div>
+                              <div className={styles.personActions}><strong className={styles.personTotal}>{duration(total)} uur</strong><PersonnelCopyButton key={whatsappText(member, shifts)} text={whatsappText(member, shifts)} /></div>
+                            </div>
+                          </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
+                        {shifts.map((row) => {
+                          const info = details(row);
+                          return (
+                            <tr key={row.item.id}>
+                              <td className={styles.date}>{dayLabel(row.day)}</td>
+                              <td>
+                                <span className={styles.projectTitle}>{info.name}</span>
+                                <small className={styles.muted}>{[info.number ? '#' + info.number : '', row.role, info.group, info.locationName, info.city].filter(Boolean).join(' · ')}</small>
+                                <details className={styles.details}>
+                                  <summary>Details</summary>
+                                  <p>Planning incl. reis: {timeRange(row.timing.start, row.timing.end)}</p>
+                                  {info.address ? <p>{info.address}</p> : null}
+                                  <p>{transportLabel(row.item.transport)}{row.timing.travel !== null ? ' · heen ' + duration(row.timing.outbound) + ' · terug ' + duration(row.timing.inbound) : ''}</p>
+                                  {info.colleagues.length ? <p>Collega's op dezelfde functie: {info.colleagues.join(', ')}</p> : null}
+                                </details>
+                                {hasOverlap(row) ? <span className={styles.overlap}>Overlap met andere geplande dienst</span> : null}
+                              </td>
+                              <td className={styles.time}>{row.timing.work === null ? '—' : timeRange(row.timing.workStart, row.timing.workEnd)}</td>
+                              <td className={styles.time}>{duration(row.timing.travel)}</td>
+                              <td className={styles.amount}>{duration(row.timing.total)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    );
+                  })}
                 </table>
               </div>
             </section>
-          ))}
-          <p style={{ fontSize: 12, opacity: .75 }}>Bron: Rentman-personeelsboeking. Geplande uren, geen gewerkte of uitbetaalde uren. Reistijd is gebaseerd op het persoonlijke planningsinterval, het functie-interval en de gekozen vervoersrichting. Bij overlappende diensten worden geboekte uren opgeteld, niet ontdubbeld.</p>
+          ) : <div className={styles.empty}>Geen geplande medewerkers in deze selectie.</div>}
+          <p className={styles.note}>Rentman · Geplande uren (incl. ingeplande reistijd), geen uitbetaalde uren. Nachtdiensten tellen bij de startdatum; overlappende boekingen worden opgeteld. Kopiëren gebruikt alleen de zichtbare diensten.</p>
         </>
       ) : null}
     </main>
