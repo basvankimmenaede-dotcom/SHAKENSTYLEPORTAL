@@ -805,3 +805,53 @@ export async function getPlanningEquipmentCatalog() {
     '/equipment?fields=id,name,code,current_quantity&sort=+name&limit=1500',
   );
 }
+
+export type RentmanPersonnelMember = NonNullable<RentmanPlanningCrewAssignment['crewmember']>;
+
+export type RentmanPersonnelAssignment = {
+  id: number;
+  planperiod_start?: string | null;
+  planperiod_end?: string | null;
+  hours_planned?: number | null;
+  transport?: string | null;
+  function?: (NonNullable<RentmanPlanningCrewAssignment['function']> & {
+    travel_time_before?: number | null;
+    travel_time_after?: number | null;
+  }) | null;
+};
+
+export async function getPlanningPersonnelMembers() {
+  return rentmanPlanningFetchAll<RentmanPersonnelMember>(
+    '/crew?fields=id,displayname,firstname,middle_name,lastname,active&limit=1500',
+  );
+}
+
+export async function getPlanningPersonnelAssignments(crewId: number, startDate: string, endDate: string) {
+  const params = new URLSearchParams({
+    fields: 'id,function,planperiod_start,planperiod_end,hours_planned,transport',
+    expand: 'function,function.group',
+    crewmember: `/crew/${crewId}`,
+    sort: '+id',
+    limit: '300',
+  });
+  // Include a UTC buffer; the page filters the actual Amsterdam dates.
+  params.set('planperiod_start[lte]', planningDateTime(addDays(endDate, 1), true));
+  params.set('planperiod_end[gte]', planningDateTime(addDays(startDate, -1)));
+  return rentmanPlanningFetchAll<RentmanPersonnelAssignment>(
+    `/projectcrew?${params.toString()}`,
+  );
+}
+
+export async function getPlanningPersonnelProject(projectId: number) {
+  const result = await rentmanPlanningFetch<RentmanSingleResponse<RentmanPlanningProject>>(
+    `/projects/${projectId}?fields=id,name,number,location&expand=location`,
+  );
+  return result.data ?? null;
+}
+
+export async function getPlanningPersonnelSubproject(subprojectId: number) {
+  const result = await rentmanPlanningFetch<RentmanSingleResponse<RentmanPlanningSubproject & { status?: string | null }>>(
+    `/subprojects/${subprojectId}?fields=id,name,location,status&expand=location`,
+  );
+  return result.data ?? null;
+}
