@@ -641,7 +641,6 @@ export default async function PlanningPage() {
           <h1>Planning</h1>
         </div>
         <div className="planningCompactActions">
-          <Link href="/planning/personeel" className="button secondary">Personeelsoverzicht</Link>
           <Link href="/planning/tv" className="button secondary">TV-weergave</Link>
         </div>
       </section>
