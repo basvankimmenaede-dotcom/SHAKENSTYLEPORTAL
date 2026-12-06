@@ -277,7 +277,7 @@ export default async function PersonnelPage({ searchParams }: { searchParams: Pr
                                   <p>Planning incl. reis: {timeRange(row.timing.start, row.timing.end)}</p>
                                   {info.address ? <p>{info.address}</p> : null}
                                   <p>{transportLabel(row.item.transport)}{row.timing.travel !== null ? ' · heen ' + duration(row.timing.outbound) + ' · terug ' + duration(row.timing.inbound) : ''}</p>
-                                  {info.colleagues.length ? <p>Collega's op dezelfde functie: {info.colleagues.join(', ')}</p> : null}
+                                  {info.colleagues.length ? <p>Collega&apos;s op dezelfde functie: {info.colleagues.join(', ')}</p> : null}
                                 </details>
                                 {hasOverlap(row) ? <span className={styles.overlap}>Overlap met andere geplande dienst</span> : null}
                               </td>

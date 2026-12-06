@@ -13,6 +13,7 @@ import {
   setUserPassword,
 } from '@/app/admin/actions';
 
+export type AccountView='all'|'customers'|'internal'|'rights'|'invites'|'security';
 type PermissionKey = 'portal' | 'planning' | 'tasks' | 'billing' | 'checklists' | 'user_admin';
 type PermissionLevel = 'none' | 'own' | 'view' | 'manage';
 
@@ -28,6 +29,7 @@ type UserItem = {
   email: string;
   fullName: string | null;
   role: 'admin' | 'warehouse' | 'customer';
+  category:'customer'|'crew'|'internal'|'unlinked';
   distributorId: number | null;
   distributorName: string | null;
   assignedBrandIds: number[];
@@ -102,31 +104,48 @@ export default function UsersManager({
   distributors,
   brands,
   currentUserId,
+  view = 'all',
 }: {
   users: UserItem[];
   distributors: Distributor[];
   brands: Brand[];
   currentUserId: string;
+  view?: AccountView;
 }) {
-  const [selectedUserId, setSelectedUserId] = useState(users[0]?.id ?? '');
+  const scopedUsers=useMemo(()=>{
+    if(view==='customers')return users.filter(user=>user.category==='customer');
+    if(view==='internal')return users.filter(user=>user.category==='internal');
+    if(view==='invites')return users.filter(user=>['invited','started'].includes(statusOf(user).key));
+    if(view==='rights')return users.filter(user=>user.category!=='crew');
+    return users;
+  },[users,view]);
+  const context={
+    all:{title:'Alle accounts',description:'Klant-, crew- en interne accounts met een duidelijk accounttype.'},
+    customers:{title:'Klantaccounts',description:'Klantgebruikers, organisaties, merktoegang en inloggen.'},
+    internal:{title:'Interne accounts',description:'Accounts van kantoor en magazijn, met hun rechten en loginstatus.'},
+    rights:{title:'Rollen & rechten',description:'Beheer de rechten per portaalmodule en account.'},
+    invites:{title:'Uitnodigingen & activatie',description:'Accounts met openstaande activatie. Verstuur uitnodigingen opnieuw.'},
+    security:{title:'Login & beveiliging',description:'Beheer wachtwoordresets, accountstatus en veilige toegang.'},
+  }[view];
+  const [selectedUserId, setSelectedUserId] = useState(scopedUsers[0]?.id ?? '');
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'invited' | 'inactive'>('all');
-  const [tab, setTab] = useState<'general' | 'rights' | 'portal' | 'account'>('general');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'invited' | 'inactive'>(view==='invites'?'invited':'all');
+  const [tab, setTab] = useState<'general' | 'rights' | 'portal' | 'account'>(view==='rights'?'rights':view==='security'?'account':'general');
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteRole, setInviteRole] = useState<'customer' | 'warehouse' | 'admin'>('customer');
+  const [inviteRole, setInviteRole] = useState<'customer' | 'warehouse' | 'admin'>(view==='internal'?'warehouse':'customer');
   const [accountMessage, setAccountMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [accountPending, startAccountTransition] = useTransition();
 
   const counts = useMemo(() => {
-    const active = users.filter((user) => statusOf(user).key === 'active').length;
-    const invited = users.filter((user) => ['invited', 'started'].includes(statusOf(user).key)).length;
-    const inactive = users.length - active - invited;
-    return { total: users.length, active, invited, inactive };
-  }, [users]);
+    const active = scopedUsers.filter((user) => statusOf(user).key === 'active').length;
+    const invited = scopedUsers.filter((user) => ['invited', 'started'].includes(statusOf(user).key)).length;
+    const inactive = scopedUsers.length - active - invited;
+    return { total: scopedUsers.length, active, invited, inactive };
+  }, [scopedUsers]);
 
   const filteredUsers = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return users.filter((user) => {
+    return scopedUsers.filter((user) => {
       const status = statusOf(user).key;
       const matchesStatus = statusFilter === 'all'
         || (statusFilter === 'active' && status === 'active')
@@ -135,17 +154,21 @@ export default function UsersManager({
       const matchesQuery = !needle
         || user.email.toLowerCase().includes(needle)
         || (user.fullName ?? '').toLowerCase().includes(needle)
-        || user.role.toLowerCase().includes(needle);
+        || user.role.toLowerCase().includes(needle)
+        || user.category.toLowerCase().includes(needle);
       return matchesStatus && matchesQuery;
     });
-  }, [query, statusFilter, users]);
+  }, [query, statusFilter, scopedUsers]);
 
-  const selectedUser = users.find((user) => user.id === selectedUserId)
+  const selectedUser = filteredUsers.find((user) => user.id === selectedUserId)
     ?? filteredUsers[0]
-    ?? users[0];
+    ?? scopedUsers[0];
 
   if (!selectedUser) {
-    return <main className="container usersAdminPage"><div className="notice">Geen gebruikers gevonden.</div></main>;
+    return <main className="container usersAdminPage"><section className="usersAdminHeader">
+      <div><span className="usersAdminEyebrow">Gebruikers & toegang</span><h1>{context.title}</h1><p>{context.description}</p></div>
+      <Link className="button secondary" href="/admin/accounts">Accountoverzicht</Link>
+    </section><div className="notice">Geen accounts gevonden in deze categorie. Voeg een gebruiker toe via <Link href="/admin/users">Alle accounts</Link>.</div></main>;
   }
 
   const status = statusOf(selectedUser);
@@ -157,20 +180,23 @@ export default function UsersManager({
     <main className="container usersAdminPage">
       <section className="usersAdminHeader">
         <div>
-          <span className="usersAdminEyebrow">Beheer</span>
-          <h1>Gebruikers & rechten</h1>
-          <p>Beheer gebruikers, rollen, moduletoegang en merktoegang vanuit één overzicht.</p>
+          <span className="usersAdminEyebrow">Gebruikers & toegang</span>
+          <h1>{context.title}</h1>
+          <p>{context.description}</p>
         </div>
-        <button
-          className="button orange"
-          type="button"
-          onClick={() => {
-            setInviteRole('customer');
-            setInviteOpen(true);
-          }}
-        >
-          Nieuwe gebruiker
-        </button>
+        <div className="crewProfileHeaderActions">
+          <Link href="/admin/accounts" className="button secondary">Accountoverzicht</Link>
+          <button
+            className="button orange"
+            type="button"
+            onClick={() => {
+              setInviteRole(view==='internal'?'warehouse':'customer');
+              setInviteOpen(true);
+            }}
+          >
+            Nieuwe gebruiker
+          </button>
+        </div>
       </section>
 
       {inviteOpen ? (
@@ -184,7 +210,7 @@ export default function UsersManager({
           <section className="planningTaskCreateModal" role="dialog" aria-modal="true" aria-labelledby="new-user-title">
             <button className="planningTaskCreateClose" type="button" onClick={() => setInviteOpen(false)}>×</button>
             <h2 id="new-user-title">Nieuwe gebruiker</h2>
-            <p className="muted">Vul eerst de basisgegevens en rol in. De standaardrol is altijd Customer.</p>
+            <p className="muted">{view==='customers'?'Nieuwe klantaccounts worden aan een organisatie gekoppeld.':view==='internal'?'Interne accounts zijn voor kantoor en magazijn.':'Kies Klant, Magazijn of Admin op basis van de benodigde toegang.'}</p>
 
             <form action={inviteCustomer} className="usersInviteForm" onSubmit={() => setInviteOpen(false)}>
               <div className="field">
@@ -203,13 +229,15 @@ export default function UsersManager({
                   id="invite-role"
                   name="role"
                   className="select"
+                  disabled={view==='customers'}
                   value={inviteRole}
                   onChange={(event) => setInviteRole(event.target.value as 'customer' | 'warehouse' | 'admin')}
                 >
-                  <option value="customer">Customer</option>
+                  {view==='internal'?null:<option value="customer">Klant</option>}
                   <option value="warehouse">Magazijn</option>
                   <option value="admin">Admin</option>
                 </select>
+                {view==='customers'?<input type="hidden" name="role" value="customer"/>:null}
               </div>
 
               {inviteRole === 'customer' ? (
@@ -245,7 +273,7 @@ export default function UsersManager({
 
       <section className="usersMetricGrid">
         <div className="usersMetricCard"><span>Totaal</span><strong>{counts.total}</strong><small>gebruikers</small></div>
-        <div className="usersMetricCard active"><span>Actief</span><strong>{counts.active}</strong><small>kunnen inloggen</small></div>
+        <div className="usersMetricCard active"><span>Actief</span><strong>{counts.active}</strong><small>hebben ingelogd</small></div>
         <div className="usersMetricCard invited"><span>Uitgenodigd</span><strong>{counts.invited}</strong><small>activatie open</small></div>
         <div className="usersMetricCard inactive"><span>Inactief</span><strong>{counts.inactive}</strong><small>nog niet actief</small></div>
       </section>
@@ -289,7 +317,7 @@ export default function UsersManager({
                   className={user.id === selectedUser.id ? 'usersDirectoryRow active' : 'usersDirectoryRow'}
                   onClick={() => {
                     setSelectedUserId(user.id);
-                    setTab('general');
+                    setTab(view==='rights'?'rights':view==='security'?'account':'general');
                     setAccountMessage(null);
                   }}
                   key={user.id}
@@ -300,7 +328,8 @@ export default function UsersManager({
                     <small>{user.email}</small>
                   </span>
                   <span className={`usersRoleBadge ${user.role}`}>
-                    {user.role === 'admin' ? 'Admin' : user.role === 'warehouse' ? 'Magazijn' : 'Customer'}
+                    {user.category==='crew'?'Crew':user.category==='unlinked'?'Ongekoppeld':
+                      user.category==='customer'?'Klant':user.role==='admin'?'Admin':'Magazijn'}
                   </span>
                   <i className={`usersStatusDot ${userStatus.key}`} aria-label={userStatus.label} />
                 </button>
@@ -328,7 +357,9 @@ export default function UsersManager({
               </div>
             </div>
             <div className="usersDetailActions">
-              {selectedUser.role === 'customer' ? (
+              {selectedUser.category==='crew'?(
+                <Link className="button secondary" href="/admin/users/crew">Open crewprofielen</Link>
+              ):selectedUser.category==='customer'?(
                 <Link className="button secondary" href={`/portal?as=${encodeURIComponent(selectedUser.id)}`}>Bekijk als gebruiker</Link>
               ) : selectedUser.role === 'warehouse' ? (
                 <Link className="button secondary" href="/planning">Open planning</Link>
@@ -340,7 +371,7 @@ export default function UsersManager({
             {([
               ['general', 'Algemeen'],
               ['rights', 'Rechten'],
-              ['portal', 'Klantenportaal'],
+              ['portal', 'Merktoegang'],
               ['account', 'Account'],
             ] as const).map(([key, label]) => (
               <button
@@ -361,6 +392,13 @@ export default function UsersManager({
               </div>
 
               <div className="usersGeneralGrid">
+                {selectedUser.category==='crew'?(
+                  <div className="usersProfilePanel">
+                    <strong>Crewaccount · Rentman</strong>
+                    <p className="muted">Dit inlogaccount hoort bij een crewprofiel. De technische rol in Supabase kan nog Customer zijn; dit is geen klantaccount.</p>
+                    <Link className="button secondary" href="/admin/users/crew">Beheer bij personeel</Link>
+                  </div>
+                ):(
                 <form action={assignUserProfile} className="usersProfilePanel" key={`profile-${selectedUser.id}`}>
                   <input type="hidden" name="user_id" value={selectedUser.id} />
                   <div className="field">
@@ -397,7 +435,7 @@ export default function UsersManager({
                   <div className="usersPanelFooter">
                     <button className="button orange" type="submit">Profiel opslaan</button>
                   </div>
-                </form>
+                </form>)}
 
                 <div className="usersAccountStatusCard usersInviteStatusCard">
                   <span>Account & uitnodiging</span>
@@ -474,7 +512,7 @@ export default function UsersManager({
               <div className="usersDetailSectionHeader">
                 <div><h3>Rechten</h3><p>Bepaal per onderdeel wat deze gebruiker mag zien en beheren.</p></div>
               </div>
-
+              {selectedUser.category==='crew'?<div className="notice">Crewtoegang wordt beheerd via het Rentman-gekoppelde crewprofiel. Wijzig hier geen klant- of interne modulerechten.</div>:
               <form action={saveUserPermissions}>
                 <input type="hidden" name="user_id" value={selectedUser.id} />
                 <div className="usersPermissionsTable">
@@ -508,7 +546,7 @@ export default function UsersManager({
                     ? <span className="muted">Admins hebben automatisch volledige toegang.</span>
                     : <button className="button orange" type="submit">Rechten opslaan</button>}
                 </div>
-              </form>
+              </form>}
             </div>
           ) : null}
 
@@ -518,7 +556,9 @@ export default function UsersManager({
                 <div><h3>Klantenportaal</h3><p>Wijs de merken toe waarvan deze gebruiker materialen mag zien.</p></div>
               </div>
 
-              {selectedUser.role === 'admin' ? (
+              {selectedUser.category==='crew'?(
+                <div className="notice">Crewaccounts vallen onder Personeel en krijgen hier geen klantmerktoegang toegewezen.</div>
+              ):selectedUser.role === 'admin' ? (
                 <div className="notice">Admins hebben automatisch toegang tot alle actieve merken.</div>
               ) : selectedUser.permissions.portal === 'none' ? (
                 <div className="notice">Geef deze gebruiker eerst minimaal <strong>Klantenportaal · Bekijken</strong> onder Rechten.</div>
@@ -560,7 +600,7 @@ export default function UsersManager({
                   <button className="button orange" type="submit">Wachtwoord opslaan</button>
                 </form>
 
-                {selectedUser.id !== currentUserId ? (
+                {selectedUser.id !== currentUserId && selectedUser.category!=='crew' ? (
                   <form action={deletePortalUser} className="usersAccountPanel danger">
                     <input type="hidden" name="user_id" value={selectedUser.id} />
                     <input type="hidden" name="expected_email" value={selectedUser.email} />
@@ -570,8 +610,8 @@ export default function UsersManager({
                   </form>
                 ) : (
                   <div className="usersAccountPanel danger">
-                    <strong>Eigen adminaccount</strong>
-                    <p>Je eigen adminaccount kan hier niet worden verwijderd.</p>
+                    <strong>{selectedUser.category==='crew'?'Crewaccount':'Eigen adminaccount'}</strong>
+                    <p>{selectedUser.category==='crew'?'Deactiveer crewtoegang via het crewprofiel. Verwijder niet los het inlogaccount.':'Je eigen adminaccount kan hier niet worden verwijderd.'}</p>
                   </div>
                 )}
               </div>

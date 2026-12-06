@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 
 type BillingStatus = 'open' | 'invoiced' | 'skip';
@@ -9,12 +10,17 @@ type Filter = BillingStatus | 'all';
 export type BillingQueueItem = {
   id: string;
   source_type: 'rentman' | 'manual';
+  supplier_invoice_id?: string | null;
+  linked_supplier_invoice?: {
+    id: string; invoice_number: string; supplier_name: string; total_amount: number | null; status: string
+  } | null;
   rentman_project_number?: string | null;
   project_name: string;
   customer_name?: string | null;
   usage_start?: string | null;
   usage_end?: string | null;
   status: BillingStatus;
+  pending_receipts_count?: number;
   note?: string | null;
   created_at: string;
   completed_at?: string | null;
@@ -34,13 +40,16 @@ export default function BillingQueue({
   initialItems,
   canManage,
   children,
+  initialProjectNumber = '',
 }: {
   initialItems: BillingQueueItem[];
   canManage: boolean;
   children?: ReactNode;
+  initialProjectNumber?: string;
 }) {
   const [items, setItems] = useState(initialItems);
-  const [filter, setFilter] = useState<Filter>('open');
+  const [filter, setFilter] = useState<Filter>(initialProjectNumber?'all':'open');
+  const [projectNumber,setProjectNumber] = useState(initialProjectNumber);
   const [pending, setPending] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState('');
 
@@ -54,8 +63,9 @@ export default function BillingQueue({
   }, { open: 0, invoiced: 0, skip: 0 }), [items]);
 
   const visible = useMemo(() => (
-    filter === 'all' ? items : items.filter((item) => item.status === filter)
-  ), [filter, items]);
+    items.filter(item=>(filter==='all'||item.status===filter)&&
+      (!projectNumber||String(item.rentman_project_number||'').includes(projectNumber)))
+  ), [filter, items, projectNumber]);
 
   async function updateStatus(item: BillingQueueItem, status: BillingStatus) {
     if (pending.has(item.id)) return;
@@ -106,6 +116,10 @@ export default function BillingQueue({
         <button type="button" onClick={() => setFilter('all')} className={filter === 'all' ? 'active' : ''}>Alles</button>
       </nav>
 
+      {initialProjectNumber&&<div className="billingProjectFilter"><label>Projectnummer
+       <input className="input" value={projectNumber} onChange={e=>setProjectNumber(e.target.value)} placeholder="Bijv. 11057"/></label>
+       <button type="button" className="button secondary" onClick={()=>{setProjectNumber('');setFilter('open');}}>Alle projecten tonen</button>
+      </div>}
       {children}
 
       {error ? <div className="notice">{error}</div> : null}
@@ -121,17 +135,29 @@ export default function BillingQueue({
                 </span>
               </div>
               <div className="billingMain">
-                <strong>
+                <strong><Link href={'/planning/billing/'+encodeURIComponent(item.id)}>
                   {item.rentman_project_number ? `#${item.rentman_project_number} · ` : ''}
                   {item.project_name}
-                </strong>
+                </Link></strong>
                 <span>
                   {item.customer_name || 'Geen klant'}
                   {item.usage_end ? ` · geëindigd ${formatDate(item.usage_end)}` : ''}
                 </span>
                 {item.note ? <small>{item.note}</small> : null}
+                {item.pending_receipts_count ? <small style={{fontWeight:700}}>
+                  {item.pending_receipts_count} bonnetje{item.pending_receipts_count!==1?'s':''} ter controle bij de klantcalculatie
+                </small> : null}
+                {item.linked_supplier_invoice&&
+                  <a className="billingSupplierLink"
+                    href={'/planning/crew-invoices?view='+
+                      (item.linked_supplier_invoice.status==='approved'?'archive':'open')+
+                      '&q='+encodeURIComponent(item.linked_supplier_invoice.invoice_number)}>
+                    Inkoopfactuur: {item.linked_supplier_invoice.supplier_name} · {item.linked_supplier_invoice.invoice_number} ·
+                    {' '}{Number(item.linked_supplier_invoice.total_amount||0).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}
+                  </a>}
               </div>
               <div className="billingState">
+                <Link href={'/planning/billing/'+encodeURIComponent(item.id)} className="button secondary">Open project</Link>
                 {item.status === 'invoiced' ? <span className="billingDone">Gefactureerd {formatDate(item.completed_at)}</span> : null}
                 {item.status === 'skip' ? <span className="billingSkipped">Niet factureren</span> : null}
                 {canManage ? (

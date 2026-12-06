@@ -371,6 +371,9 @@ export type RentmanPlanningProject = {
   custom?: Record<string, unknown>;
   is_cancelled?: boolean;
   return_complete?: boolean | null;
+  return_pending?: boolean;
+  task_selectable?: boolean;
+  is_in_afhandeling?: boolean;
 };
 
 function amsterdamDateKey(date = new Date()) {
@@ -410,6 +413,16 @@ function overlapsDate(project: RentmanPlanningProject, dateKey: string) {
   const range = projectDateRange(project);
   if (!range.startDate || !range.endDate) return false;
   return range.startDate <= dateKey && range.endDate >= dateKey;
+}
+
+// Status IDs from Rentman /statuses: Optie (1), Aanvraag (7), Concept (8),
+// Retour (6), and In afhandeling (1002).
+const UNCONFIRMED_TASK_STATUSES = new Set(['/statuses/1', '/statuses/7', '/statuses/8']);
+const PENDING_RETURN_STATUSES = new Set(['/statuses/3', '/statuses/4', '/statuses/5', '/statuses/1001']);
+
+// Administrative closure, returned equipment and unconfirmed projects are not overdue returns.
+export function hasPendingReturn(statuses: Array<string | null | undefined>) {
+  return statuses.some((status) => PENDING_RETURN_STATUSES.has(status ?? ''));
 }
 
 export async function getPlanningProjects() {
@@ -454,11 +467,22 @@ export async function getPlanningProjects() {
     const returnComplete = projectSubprojects.length
       ? projectSubprojects.every((subproject) => subproject.status === '/statuses/6')
       : null;
+    // Keep mixed-status projects selectable when at least one subproject is confirmed.
+    const taskSelectable = !projectSubprojects.length
+      || projectSubprojects.some((subproject) => !UNCONFIRMED_TASK_STATUSES.has(subproject.status ?? ''));
+    // An expired project is no longer awaiting a return if all subprojects are
+    // already returned or in administrative handling.
+    const inAfhandeling = projectSubprojects.some((subproject) => subproject.status === '/statuses/1002')
+      && projectSubprojects.every((subproject) =>
+        subproject.status === '/statuses/1002' || subproject.status === '/statuses/6');
 
     return {
       ...project,
       is_cancelled: cancelledProjectIds.has(project.id),
       return_complete: returnComplete,
+      return_pending: hasPendingReturn(projectSubprojects.map((subproject) => subproject.status)),
+      task_selectable: taskSelectable,
+      is_in_afhandeling: inAfhandeling,
     };
   });
   const activeProjects = projects.filter((project) => !project.is_cancelled);
@@ -499,7 +523,7 @@ export function getOverdueReturnProjects(projects: RentmanPlanningProject[], tod
       .filter((project) => {
         const range = projectDateRange(project);
         if (!range.endDate || range.endDate >= today) return false;
-        return project.return_complete === false;
+        return project.return_pending === true;
       })
       .sort((a, b) => {
         const aEnd = projectDateRange(a).endDate ?? '';
@@ -603,6 +627,7 @@ export type RentmanPlanningProjectVehicle = {
     usageperiod_end?: string | null;
     travel_time_before?: number | null;
     travel_time_after?: number | null;
+    distance?: number | null;
     twoway?: boolean | null;
     type?: string | null;
     group?: {
@@ -675,6 +700,13 @@ export type RentmanPlanningProjectFunction = {
   usageperiod_start?: string | null;
   usageperiod_end?: string | null;
   amount?: number | null;
+  price_rate?: string | null;
+  price_travel?: number | null;
+  price_other?: number | null;
+  travel_time_before?: number | null;
+  travel_time_after?: number | null;
+  distance?: number | null;
+  twoway?: boolean | null;
 };
 
 export async function getPlanningProjectFunctions() {
@@ -685,7 +717,7 @@ export async function getPlanningProjectFunctions() {
 
 export async function getPlanningProjectFunctionsForProject(projectId: number) {
   return rentmanPlanningFetchAll<RentmanPlanningProjectFunction>(
-    `/projects/${projectId}/projectfunctions?fields=id,name,displayname,type,project,subproject,group,planperiod_start,planperiod_end,usageperiod_start,usageperiod_end,amount&expand=group&limit=300`,
+    `/projects/${projectId}/projectfunctions?fields=id,name,displayname,type,project,subproject,group,planperiod_start,planperiod_end,usageperiod_start,usageperiod_end,amount,price_rate,price_travel,price_other,travel_time_before,travel_time_after,distance,twoway&expand=group&limit=300`,
   );
 }
 
@@ -804,6 +836,38 @@ export async function getPlanningEquipmentCatalog() {
   return rentmanPlanningFetchAll<RentmanEquipment>(
     '/equipment?fields=id,name,code,current_quantity&sort=+name&limit=1500',
   );
+}
+
+
+/** Full Rentman crew directory including inactive members and members without email. */
+export async function listRentmanCrewMembers(){
+ const {normalizeRentmanCrew}=await import('./crew/rentman-member-data');
+ const members=await rentmanFetchAll<import('./crew/rentman-member-data').RentmanCrewRaw>(
+  '/crew?fields=id,firstname,lastname,email,active&limit=1500'
+ );
+ if(!members.length)throw new Error('Rentman gaf geen crewleden terug.');
+ return members.map(normalizeRentmanCrew);
+}
+
+export async function getPlanningCrewAssignmentsForProject(projectId: number) {
+  const params = new URLSearchParams({
+    fields: 'id,function,crewmember,transport',
+    expand: 'function,crewmember',
+    limit: '1500',
+  });
+  const assignments = await rentmanPlanningFetchAll<RentmanPlanningCrewAssignment>(
+    `/projectcrew?${params.toString()}`,
+  );
+  const refId = (ref: unknown): number | null => {
+    if (typeof ref === 'number') return ref;
+    if (typeof ref === 'string') {
+      const match = ref.match(/(\\d+)$/);
+      return match ? Number(match[1]) : null;
+    }
+    if (ref && typeof ref === 'object' && 'id' in ref) return Number((ref as { id: unknown }).id);
+    return null;
+  };
+  return assignments.filter(a => refId(a.function?.project) === projectId);
 }
 
 export type RentmanPersonnelMember = NonNullable<RentmanPlanningCrewAssignment['crewmember']>;

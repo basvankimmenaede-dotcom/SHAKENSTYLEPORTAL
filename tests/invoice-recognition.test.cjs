@@ -1,0 +1,429 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const ts=require('typescript');
+
+function loadTypeScriptModule(file){
+ const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+ const output=ts.transpileModule(source,{compilerOptions:{
+  module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022
+ }}).outputText;
+ const exported={};
+ const context={module:{exports:exported},exports:exported,require:(name)=>{
+  if(name==='server-only')return {};
+  return require(name);
+ },console,Buffer,Date,Set,Map,Number,String};
+ vm.runInNewContext(output,context,{filename:file});
+ return context.module.exports;
+}
+const {recognizeInvoiceText,readInvoicePdfText}=loadTypeScriptModule('src/lib/local-invoice-reader.ts');
+const {findCrewInvoiceMatch}=loadTypeScriptModule('src/lib/crew-invoice-matching.ts');
+
+test('Dutch invoice 99, EU date and VAT-inclusive amount',()=>{
+ const result=recognizeInvoiceText(
+ 'Messina Events & Entertainment\nFactuur nr. 99\nFactuurdatum: 26-10-2026\nSubtotaal: € 1.289,26\nBTW 21%: € 270,74\nTotaal incl. BTW: € 1.560,00',
+ 'Invoice 99 Rode Hoed.pdf');
+ assert.equal(result.invoice_number,'99');
+ assert.equal(result.invoice_date,'2026-10-26');
+ assert.equal(result.total_amount,1560);
+});
+test('English invoice number and US currency',()=>{
+ const result=recognizeInvoiceText('Invoice No. INV-99\nInvoice date: 2026-10-26\nTOTAL DUE: €1,560.00','Invoice.pdf');
+ assert.equal(result.invoice_number,'INV-99');
+ assert.equal(result.invoice_date,'2026-10-26');
+ assert.equal(result.total_amount,1560);
+});
+test('Never use subtotal or VAT as the invoice amount',()=>{
+ const result=recognizeInvoiceText('Invoice 144\nDate 10/11/2026\nSubtotal €200\nBTW 21% €42\nTotal €242','invoice144.pdf');
+ assert.equal(result.invoice_number,'144');
+ assert.equal(result.total_amount,242);
+});
+test('Invalid dates are not accepted',()=>{
+ const result=recognizeInvoiceText('Factuur: 10\nFactuurdatum: 31-02-2026\nTotaal € 50,00','Factuur.pdf');
+ assert.equal(result.invoice_number,'10');
+ assert.equal(result.invoice_date,null);
+});
+test('No total is better than guessing from a percentage',()=>{
+ const result=recognizeInvoiceText('Factuur: 10\nBTW 21%\nSubtotaal € 80,00','Factuur.pdf');
+ assert.equal(result.total_amount,null);
+});
+test('Company plus supplier email gives a strong suggestion, not an automatic link',()=>{
+ const crew=[{id:'crew-1',full_name:'Luca Messina',company_name:'Messina Events & Entertainment',
+  company_alias:null,invoice_email:'luca@example.com',email:'luca@example.com',rentman_email:null,login_email_override:null}];
+ const result=findCrewInvoiceMatch({
+  supplierName:null,supplierEmail:'luca@example.com',detectedEmails:['luca@example.com'],
+  documentText:'Messina Events & Entertainment\nInvoice 99\n',
+ },crew);
+ assert.equal(result.suggestedCrewMemberId,'crew-1');
+ assert.equal(result.strength,'strong');
+});
+test('Contradictory supplier and company evidence blocks a strong match',()=>{
+ const crew=[
+  {id:'crew-1',full_name:'Luca',company_name:'Messina Events',company_alias:null,invoice_email:'luca@example.com',email:null,rentman_email:null,login_email_override:null},
+  {id:'crew-2',full_name:'Iris',company_name:'Iris Productions',company_alias:null,invoice_email:'iris@example.com',email:null,rentman_email:null,login_email_override:null}
+ ];
+ const result=findCrewInvoiceMatch({
+  supplierName:'Messina Events',supplierEmail:'iris@example.com',detectedEmails:['iris@example.com']
+ },crew);
+ assert.equal(result.suggestedCrewMemberId,null);
+ assert.equal(result.strength,'ambiguous');
+});
+
+function makePdf(){
+ const text='BT /F1 13 Tf 55 745 Td (Invoice No. 99) Tj 0 -24 Td (Invoice date: 2026-10-26) Tj 0 -24 Td (Total 195.00) Tj ET';
+ const objects=[
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  '<< /Length '+Buffer.byteLength(text)+' >>\nstream\n'+text+'\nendstream'
+ ];
+ let pdf='%PDF-1.4\n';
+ const offsets=[0];
+ for(let i=0;i<objects.length;i++){
+  offsets.push(Buffer.byteLength(pdf));
+  pdf+=(i+1)+' 0 obj\n'+objects[i]+'\nendobj\n';
+ }
+ const xref=Buffer.byteLength(pdf);
+ pdf+='xref\n0 '+(objects.length+1)+'\n0000000000 65535 f \n';
+ for(const off of offsets.slice(1))pdf+=String(off).padStart(10,'0')+' 00000 n \n';
+ pdf+='trailer\n<< /Size '+(objects.length+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF';
+ return Buffer.from(pdf);
+}
+test('pdf-parse extracts text on the Node server without DOMMatrix crashes',async()=>{
+ const pdf=makePdf();
+ const text=await readInvoicePdfText(pdf);
+ assert.match(text,/Invoice No\. 99/);
+ assert.match(text,/2026-10-26/);
+});
+
+test('A VAT percentage next to a total label is not treated as an amount',()=>{
+ const result=recognizeInvoiceText('Invoice 44\nTotaal inclusief btw 21%\nBTW 21%','Invoice 44.pdf');
+ assert.equal(result.total_amount,null);
+});
+
+const {recognizeInvoiceProjects}=loadTypeScriptModule('src/lib/invoice-project-recognition.ts');
+const {compareInvoiceToShiftReports}=loadTypeScriptModule('src/lib/invoice-shift-comparison.ts');
+test('Invoice 99 contains project 11057, not invoice number as project',()=>{
+ const parsed=recognizeInvoiceProjects('Invoice 99\nFactuurdatum 26-10-2026\nTotaal € 1560,00',
+  'Invoice 99 11057 TML Rode Hoed.pdf',['11057','11077']);
+ assert.equal(parsed.numbers.join(','),'11057');
+ assert.equal(parsed.lines[0].work_hours,null);
+});
+test('Explicit project number and worked hours are recognized',()=>{
+ const parsed=recognizeInvoiceProjects('Projectnummer: 11057\nTotaal gewerkte uren: 35,5 uur\nReistijd 2 uur\nOnkosten € 16,50',
+  'invoice.pdf',['11057']);
+ assert.equal(parsed.lines[0].work_hours,35.5);
+ assert.equal(parsed.lines[0].travel_hours,2);
+ assert.equal(parsed.lines[0].expenses_amount,16.5);
+});
+test('Random five-digit invoice numbers are not assumed to be projects',()=>{
+ const parsed=recognizeInvoiceProjects('Factuurnummer 12345\nFactuurdatum 21-10-2026','invoice.pdf',['11057']);
+ assert.equal(parsed.numbers.length,0);
+});
+test('Missing reports remain missing, even when planned hours equal invoice hours',()=>{
+ const result=compareInvoiceToShiftReports({
+  crewMemberId:'luca',projectNumbers:['11057'],
+  projectLines:[{project_number:'11057',work_hours:8,travel_hours:null,expenses_amount:null,source:'manual',evidence:null}],
+  catalog:[{rentman_project_id:3578,project_number:'11057',project_name:'TML ADE'}],
+  assignments:[{id:'a1',crew_member_id:'luca',rentman_project_id:3578,starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T16:00:00Z'}],
+  reports:[],billing:[]
+ });
+ assert.equal(result.status,'missing_report');
+ assert.equal(result.projects[0].reportedHours,0);
+ assert.equal(result.projects[0].plannedHours,8);
+});
+test('A reported-hours difference is calculated per project',()=>{
+ const result=compareInvoiceToShiftReports({
+  crewMemberId:'luca',projectNumbers:['11057'],
+  projectLines:[{project_number:'11057',work_hours:8,travel_hours:null,expenses_amount:null,source:'manual',evidence:null}],
+  catalog:[{rentman_project_id:3578,project_number:'11057',project_name:'TML ADE'}],
+  assignments:[{id:'a1',crew_member_id:'luca',rentman_project_id:3578,starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T16:00:00Z'}],
+  reports:[{assignment_id:'a1',work_started_at:'2026-10-21T08:00:00Z',work_ended_at:'2026-10-21T17:00:00Z',break_minutes:30,travel_minutes:0,expenses_amount:0,status:'submitted'}],
+  billing:[{rentman_project_id:3578,status:'open',id:'billing1'}]
+ });
+ assert.equal(result.status,'difference');
+ assert.equal(result.projects[0].reportedHours,8.5);
+ assert.equal(result.projects[0].differenceHours,-0.5);
+ assert.equal(result.projects[0].billingStatus,'open');
+});
+test('Actual work hours match but absent travel and expenses claims remain unverified',()=>{
+ const result=compareInvoiceToShiftReports({
+  crewMemberId:'luca',projectNumbers:['11057'],
+  projectLines:[{project_number:'11057',work_hours:8,travel_hours:null,expenses_amount:null,source:'manual',evidence:null}],
+  catalog:[{rentman_project_id:3578,project_number:'11057',project_name:'TML ADE'}],
+  assignments:[{id:'a1',crew_member_id:'luca',rentman_project_id:3578,starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T16:00:00Z'}],
+  reports:[{assignment_id:'a1',work_started_at:'2026-10-21T08:00:00Z',work_ended_at:'2026-10-21T16:00:00Z',break_minutes:0,travel_minutes:0,expenses_amount:0,status:'submitted'}],
+  billing:[]
+ });
+ assert.equal(result.status,'unverified');
+});
+test('Full work, travel and expenses match is allowed only with submitted reports',()=>{
+ const result=compareInvoiceToShiftReports({
+  crewMemberId:'luca',projectNumbers:['11057'],
+  projectLines:[{project_number:'11057',work_hours:8,travel_hours:1,expenses_amount:3,source:'manual',evidence:null}],
+  catalog:[{rentman_project_id:3578,project_number:'11057',project_name:'TML ADE'}],
+  assignments:[{id:'a1',crew_member_id:'luca',rentman_project_id:3578,starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T16:00:00Z'}],
+  reports:[{assignment_id:'a1',work_started_at:'2026-10-21T08:00:00Z',work_ended_at:'2026-10-21T16:00:00Z',break_minutes:0,travel_minutes:60,expenses_amount:3,status:'submitted'}],
+  billing:[]
+ });
+ assert.equal(result.status,'match');
+});
+
+// Representative, synthetic version of an invoice with a separate date line and
+// a quantity/description table. No real customer or supplier personal data.
+const tableInvoice=[
+ 'Example Hospitality dienstverlening','Voorbeeldstraat 25','2041BS Voorbeeld',
+ 'Btw-nummer: NL001234567B01','KVK-nummer: 12345678',
+ "SHAKE 'N STYLE B.V.",'Factuurdatum:','09/11/2026','Vervaldatum: 23/11/2026',
+ 'Factuur: 2026110014','Aantal Beschrijving Bedrag excl. btw Bedrag incl. btw',
+ '4 11071 | 29.10 | Cocktail Catering | Tuschinski 16.00-20.00 € 120,00 € 145,20',
+ 'Stuksprijs: € 30,00',
+ '4.75 Theater 18.45-23.30 € 142,50 € 172,43',
+ 'Stuksprijs: € 30,00',
+ '10.25 11060 | 07.11 | Catering | King of Reach 16.30-02.45 € 307,50 € 372,08',
+ 'Stuksprijs: € 30,00',
+ 'Totaalbedrag excl. btw € 570,00','Btw hoog (21.0%) € 119,71',
+ 'Totaalbedrag incl. btw € 689,71'
+].join('\n');
+test('Invoice date on the following PDF line is recognized, not the payment due date',()=>{
+ const result=recognizeInvoiceText(tableInvoice,'invoice.pdf');
+ assert.equal(result.invoice_number,'2026110014');
+ assert.equal(result.invoice_date,'2026-11-09');
+ assert.equal(result.supplier_name,'Example Hospitality dienstverlening');
+ assert.equal(result.total_amount,689.71);
+});
+test('Verified quantity and clock ranges yield hours for each specific project',()=>{
+ const parsed=recognizeInvoiceProjects(tableInvoice,'invoice.pdf',['11071','11060']);
+ assert.equal(parsed.numbers.join(','),'11060,11071');
+ assert.equal(parsed.lines.find(x=>x.project_number==='11071').work_hours,4);
+ assert.equal(parsed.lines.find(x=>x.project_number==='11060').work_hours,10.25);
+ assert.match(parsed.notes.join(' '),/4,75 uur.*Theater.*handmatig/i);
+});
+test('Unassigned invoice rows must not be silently allocated to a single project',()=>{
+ const parsed=recognizeInvoiceProjects(tableInvoice.replace('10.25 11060 |','10.25 onbekend |'),'invoice.pdf',['11071']);
+ assert.equal(parsed.numbers.join(','),'11071');
+ assert.equal(parsed.lines[0].work_hours,4);
+ assert.match(parsed.notes.join(' '),/10,25 uur.*onbekend/i);
+});
+test('Item quantities without corroborating clock times are not treated as work hours',()=>{
+ const text='Aantal Beschrijving Bedrag\n4 11071 | Verhuur glazen € 20,00\nStuksprijs: € 5,00\nTotaalbedrag incl. btw € 24,20';
+ const parsed=recognizeInvoiceProjects(text,'invoice.pdf',['11071']);
+ assert.equal(parsed.lines[0].work_hours,null);
+});
+test('Duplicate confirmed project rows are summed but missing project rows stay separate',()=>{
+ const text=tableInvoice.replace('4.75 Theater','4.75 11071 | Theater');
+ const parsed=recognizeInvoiceProjects(text,'invoice.pdf',['11071','11060']);
+ assert.equal(parsed.lines.find(x=>x.project_number==='11071').work_hours,8.75);
+ assert.equal(parsed.notes.some(x=>/zonder bevestigd projectnummer/.test(x)),false);
+});
+
+
+const {canDeclineInvoice}=loadTypeScriptModule('src/lib/invoice-decision.ts');
+test('Second approver may reject or correct, first approver cannot',()=>{
+ const inv={status:'in_review',approved_first_by:'bas',approved_second_by:null,approval_policy_one:'bas',approval_policy_two:'michael',forward_attempted_at:null,forwarded_at:null};
+ assert.equal(canDeclineInvoice(inv,'michael',true,'bas','michael'),true);
+ assert.equal(canDeclineInvoice(inv,'bas',true,'bas','michael'),false);
+ assert.equal(canDeclineInvoice(inv,'outsider',true,'bas','michael'),false);
+ assert.equal(canDeclineInvoice(inv,'michael',false,'bas','michael'),false);
+ assert.equal(canDeclineInvoice({...inv,forward_attempted_at:'2026-11-10'},'michael',true,'bas','michael'),false);
+ assert.equal(canDeclineInvoice({...inv,status:'approved'},'michael',true,'bas','michael'),false);
+ assert.equal(canDeclineInvoice({...inv,status:'rejected'},'michael',true,'bas','michael'),false);
+});
+test('Office can request corrections before first approval, but not after forwarding',()=>{
+ const inv={status:'received',approved_first_by:null,approved_second_by:null,approval_policy_one:null,approval_policy_two:null,forward_attempted_at:null,forwarded_at:null};
+ assert.equal(canDeclineInvoice(inv,'office',true,null,null),true);
+ assert.equal(canDeclineInvoice({...inv,forward_attempted_at:'pending'},'office',true,null,null),false);
+});
+
+
+// New supply-side invoice identity rules are tested without touching live data.
+const {isSupplierInvoice,isValidSupplierEmail,INVOICE_SUPPLIER_CATEGORIES}=loadTypeScriptModule('src/lib/invoice-suppliers.ts');
+test('Only a general supplier invoice is not subject to crew shift comparisons',()=>{
+ assert.equal(isSupplierInvoice(null,'supplier-id'),true);
+ assert.equal(isSupplierInvoice('crew-id',null),false);
+ assert.equal(isSupplierInvoice(null,null),false);
+});
+test('Supplier e-mail validation and categories are strict',()=>{
+ assert.equal(isValidSupplierEmail('accounts@example.com'),true);
+ assert.equal(isValidSupplierEmail('bad@x'),false);
+ assert.equal(isValidSupplierEmail('name <a@example.com>'),false);
+ assert.ok(INVOICE_SUPPLIER_CATEGORIES.includes('algemeen'));
+});
+
+
+// Synthetic two-page bar-service invoice where vendor name precedes a person,
+// and the PDF library emits the service, time range and hourly prices on separate lines.
+const splitServiceInvoice=[
+ 'FACTUUR 11077 5-11 EVENT',
+ 'Example Bar Operations','Alex Example','Voorbeeldstraat 96','1506 DK Zaandam','Nederland',
+ 'KvK-nummer: 12345678','BTW-identificatienummer: NL000000000B01',
+ 'FACTUURGEGEVENS','Factuurnummer 11077','Factuurdatum 08-11-2026',
+ 'OMSCHRIJVING VAN DE DIENSTEN','Omschrijving Aantal Tarief Bedrag',
+ 'Bartending services','– 6-11-2026','(17:00–23:00)','6 uur € 30,00 € 180,00',
+ 'Bedrag','Subtotaal excl. BTW € 180,00','BTW (21%) € 37,80','TOTAAL INCL. BTW € 217,80'
+].join('\n');
+test('Company heading is chosen over a contact person before KvK',()=>{
+ const parsed=recognizeInvoiceText(splitServiceInvoice,'invoice.pdf');
+ assert.equal(parsed.supplier_name,'Example Bar Operations');
+ assert.equal(parsed.invoice_number,'11077');
+ assert.equal(parsed.invoice_date,'2026-11-08');
+ assert.equal(parsed.total_amount,217.8);
+});
+test('Recognize split hourly-service table only if time, quantity and price agree',()=>{
+ const parsed=recognizeInvoiceProjects(splitServiceInvoice,'FACTUUR 11077 5-11 EVENT.pdf',['11077']);
+ assert.equal(parsed.numbers.join(','),'11077');
+ assert.equal(parsed.lines[0].work_hours,6);
+ assert.match(parsed.notes.join(' '),/Factuurnummer 11077.*projectnummer/i);
+});
+test('Also recognize the one-line visual version of a split-service invoice',()=>{
+ const visual=splitServiceInvoice.replace(
+  'Bartending services\n– 6-11-2026\n(17:00–23:00)\n6 uur € 30,00 € 180,00',
+  'Bartending services 6 uur € 30,00 € 180,00\n– 6-11-2026\n(17:00–23:00)'
+ );
+ assert.equal(recognizeInvoiceProjects(visual,'factuur.pdf',['11077']).lines[0].work_hours,6);
+});
+test('Do not trust service hours when amount or time does not match the quantity',()=>{
+ const invalidAmount=splitServiceInvoice.replace('6 uur € 30,00 € 180,00','6 uur € 30,00 € 200,00');
+ const invalidTime=splitServiceInvoice.replace('17:00–23:00','17:00–22:00');
+ assert.equal(recognizeInvoiceProjects(invalidAmount,'invoice.pdf',['11077']).lines[0].work_hours,null);
+ assert.equal(recognizeInvoiceProjects(invalidTime,'invoice.pdf',['11077']).lines[0].work_hours,null);
+});
+test('Do not silently allocate a standalone hourly line to several suggested projects',()=>{
+ const withSecond=splitServiceInvoice+'\\nProjectnummer 11076';
+ const parsed=recognizeInvoiceProjects(withSecond,'invoice.pdf',['11077','11076']);
+ assert.equal(parsed.lines.find(p=>p.project_number==='11077').work_hours,null);
+ assert.match(parsed.notes.join(' '),/zonder bevestigd projectnummer/i);
+});
+
+
+const {normalizeRentmanCrew}=loadTypeScriptModule('src/lib/crew/rentman-member-data.ts');
+test('Import an inactive Rentman crew member without e-mail',()=>{
+ const row=normalizeRentmanCrew({id:427,firstname:'Iván ',lastname:'Gachassin',email:'',active:false});
+ assert.equal(row.rentman_crew_id,427);
+ assert.equal(row.full_name,'Iván Gachassin');
+ assert.equal(row.rentman_email,null);
+ assert.equal(row.active,false);
+});
+test('Reject invalid IDs and e-mail without inventing a login',()=>{
+ assert.equal(normalizeRentmanCrew({id:0,firstname:'Example',lastname:'Person',email:'',active:true}),null);
+ const row=normalizeRentmanCrew({id:428,firstname:' Example ',lastname:'Person',email:'bad-email',active:true});
+ assert.equal(row.full_name,'Example Person');
+ assert.equal(row.rentman_email,null);
+ assert.equal(row.active,true);
+});
+test('Rentman e-mail is a contact field, not automatic portal permission',()=>{
+ const row=normalizeRentmanCrew({id:429,firstname:'Alex',lastname:'Example',email:' INFO@EXAMPLE.COM ',active:true});
+ assert.equal(row.rentman_email,'info@example.com');
+ assert.equal(Object.prototype.hasOwnProperty.call(row,'portal_enabled'),false);
+});
+
+
+const {crewInvoiceHoursBlockReason}=loadTypeScriptModule('src/lib/invoice-shift-comparison.ts');
+function sampleShiftCheck(o={}) {return Object.assign({
+ projectNumber:'11059',projectId:123,projectName:'Example',status:'match',
+ plannedShifts:1,submittedShifts:1,plannedHours:6,reportedHours:6,
+ invoicedHours:6,differenceHours:0,reportedTravelHours:0,
+ invoicedTravelHours:null,travelDifferenceHours:null,reportedExpenses:0,
+ invoicedExpenses:null,expensesDifference:null,billingStatus:null,billingItemId:null,note:''
+ },o);}
+test('Crew invoice: matching submitted shift hours can be approved',()=>{
+ assert.equal(crewInvoiceHoursBlockReason({status:'match',projects:[sampleShiftCheck()]}),null);
+});
+test('Crew invoice: more or less claimed work hours need correction',()=>{
+ assert.match(crewInvoiceHoursBlockReason({status:'difference',projects:[sampleShiftCheck({invoicedHours:6.5,differenceHours:0.5})]}),/wijken af/);
+ assert.match(crewInvoiceHoursBlockReason({status:'difference',projects:[sampleShiftCheck({invoicedHours:5.5,differenceHours:-0.5})]}),/wijken af/);
+});
+test('Crew invoice: missing report and missing invoice hours block approval',()=>{
+ assert.match(crewInvoiceHoursBlockReason({status:'missing_report',projects:[sampleShiftCheck({submittedShifts:0})]}),/ontbreken/);
+ assert.match(crewInvoiceHoursBlockReason({status:'unverified',projects:[sampleShiftCheck({invoicedHours:null,differenceHours:null})]}),/Vul de factuururen/);
+ assert.match(crewInvoiceHoursBlockReason({status:'unverified',projects:[]}),/Koppel het project/);
+});
+test('Outgoing customer hours do not read crew invoices',()=>{
+ const sidebar=fs.readFileSync(path.join(__dirname,'../src/components/UnifiedSidebar.tsx'),'utf8');
+ const outbound=fs.readFileSync(path.join(__dirname,'../src/components/BillingHours.tsx'),'utf8');
+ assert.match(sidebar,/label:'Inkomende facturen'/);
+ assert.match(sidebar,/label:'Uitgaande facturen'/);
+ assert.match(outbound,/sheet.status==='submitted'/);
+ assert.ok(!outbound.includes('crew_invoices'));
+});
+
+
+const {allInvoiceAttachmentsReviewed}=loadTypeScriptModule('src/lib/invoice-attachment-status.ts');
+test('Mail with an invoice and a Lidl receipt closes only after receipt classification',()=>{
+ const links=[{attachment_index:0,linked_invoice_id:'already-linked'}];
+ assert.equal(allInvoiceAttachmentsReviewed(2,links,[]),false);
+ assert.equal(allInvoiceAttachmentsReviewed(2,links,[{attachment_index:1}]),true);
+});
+test('Missing or duplicate attachment decisions never close a multi-PDF email',()=>{
+ const links=[{attachment_index:0,linked_invoice_id:'already-linked'}];
+ assert.equal(allInvoiceAttachmentsReviewed(3,links,[{attachment_index:1},{attachment_index:1}]),false);
+ assert.equal(allInvoiceAttachmentsReviewed(0,links,[{attachment_index:1}]),false);
+});
+test('Unlinked extracted invoice and one receipt cannot prematurely close an email',()=>{
+ assert.equal(allInvoiceAttachmentsReviewed(2,[{attachment_index:0,linked_invoice_id:null}],[{attachment_index:1}]),false);
+});
+test('Customer receipt costs are opt-in and distinct from incoming crew invoices',()=>{
+ const src=fs.readFileSync(path.join(__dirname,'../src/app/api/planning/billing/receipt-costs/[id]/route.ts'),'utf8');
+ const sidebar=fs.readFileSync(path.join(__dirname,'../src/components/UnifiedSidebar.tsx'),'utf8');
+ assert.match(src,/action==='include'/);
+ assert.match(src,/billing_status:action==='include'\?'included'/);
+ assert.ok(!src.includes("from('crew_invoices')"));
+ assert.match(sidebar,/label:'Inkomende facturen'/);
+ assert.match(sidebar,/label:'Uitgaande facturen'/);
+});
+
+
+test('Kaj KOR invoice number takes precedence over exempt-from-VAT text',()=>{
+ const source=[
+  'Omschrijving Bedrag Totaal Btw',
+  '1 x 11052 | 17.10 - 19.10 | Perrier-Jouët | De Oesterij € 382,50 € 382,50 0%',
+  'Subtotaal € 382,50',
+  '0% btw € 0,00',
+  'Totaal € 382,50',
+  "SHAKE 'N STYLE B.V.",
+  'KJ Langendijk',
+  'Laurens Reaellaan 39',
+  '2024BC Haarlem',
+  'kaj.langendijk@gmail.com',
+  'KVK: 99034409',
+  'Kenmerk: Factuur vrijgesteld van btw op grond van de',
+  'kleineondernemersregeling (KOR).',
+  'Factuurdatum: 20-10-2026',
+  'Vervaldatum: 03-11-2026',
+  'Factuur 2026-0025'
+ ].join('\n');
+ const recognized=recognizeInvoiceText(source,'2026-0025.pdf');
+ assert.equal(recognized.invoice_number,'2026-0025');
+ assert.equal(recognized.invoice_date,'2026-10-20');
+ assert.equal(recognized.total_amount,382.50);
+ assert.equal(recognized.supplier_name,'KJ Langendijk');
+});
+test('Kaj invoice 2026-0027 no longer recognizes vrijgesteld as invoice ID',()=>{
+ const recognized=recognizeInvoiceText(
+  'Kenmerk: Factuur vrijgesteld van btw op grond van de KOR.\nFactuurdatum: 29-10-2026\nFactuur 2026-0027\nTotaal € 120,00',
+  '2026-0027.pdf');
+ assert.equal(recognized.invoice_number,'2026-0027');
+ assert.equal(recognized.invoice_date,'2026-10-29');
+ assert.equal(recognized.total_amount,120);
+});
+test('Kaj invoice name and email propose an existing crew profile rather than guessing',()=>{
+ const result=findCrewInvoiceMatch({
+  supplierName:'KJ Langendijk',supplierEmail:null,
+  detectedEmails:['kaj.langendijk@gmail.com'],
+  documentText:'KJ Langendijk\\nkaj.langendijk@gmail.com\\nKVK: 99034409'
+ },[{id:'kaj',full_name:'Kaj Langendijk',company_name:'KJ Langendijk',
+  company_alias:null,invoice_email:'kaj.langendijk@gmail.com',
+  email:'kaj@shakenstyle.com',rentman_email:null,login_email_override:null}]);
+ assert.equal(result.suggestedCrewMemberId,'kaj');
+});
+test('Invoice overview has its own manual synchronization, separate from settings',()=>{
+ const page=fs.readFileSync(path.join(__dirname,'../src/app/planning/crew-invoices/page.tsx'),'utf8');
+ const route=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoice-sync/route.ts'),'utf8');
+ assert.match(page,/InvoiceInboxSync/);
+ assert.match(route,/synchronizeInvoiceInbox\(\{manual:true\}\)/);
+ assert.match(route,/permissionAtLeast\(permission,'manage'\)/);
+ assert.match(route,/Ongeldige herkomst/);
+});

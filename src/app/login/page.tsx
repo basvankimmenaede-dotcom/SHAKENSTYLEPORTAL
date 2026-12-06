@@ -4,6 +4,7 @@ import { FormEvent, Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import Link from 'next/link';
+import { authErrorMessage } from '@/lib/email-code';
 import BrandLogo from '@/components/BrandLogo';
 
 function LoginForm() {
@@ -21,13 +22,15 @@ function LoginForm() {
 
     try {
       const supabase = createClient();
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+      const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
       if (signInError) {
-        setError('E-mailadres of wachtwoord klopt niet.');
+        setError(authErrorMessage(signInError, 'login'));
         return;
       }
       router.replace('/');
       router.refresh();
+    } catch {
+      setError('Inloggen lukt nu niet. Controleer je verbinding en probeer opnieuw.');
     } finally {
       setLoading(false);
     }
@@ -39,8 +42,9 @@ function LoginForm() {
     <main className="loginPage">
       <section className="loginCard">
         <div className="loginBrand"><BrandLogo dark /></div>
-        <h1>Storage Portal</h1>
-        <p className="muted">Log in om jouw opgeslagen merken en materialen te bekijken.</p>
+        <p className="muted" style={{fontSize:11,fontWeight:800,letterSpacing:'.07em',marginBottom:5}}>KLANTEN & INTERN</p>
+        <h1>SHAKENSTYLE Portal</h1>
+        <p className="muted">Log in met je klant- of interne account. Voor bartenders is er een aparte crewomgeving.</p>
         {searchParams.get('error') === 'profile' ? <div className="error">Je account bestaat, maar heeft nog geen portalprofiel. Neem contact op met SHAKENSTYLE.</div> : null}
         {searchParams.get('activated') === 'success' ? (
           <div className="success activationSuccess">
@@ -65,6 +69,12 @@ function LoginForm() {
             {loading ? 'Inloggen...' : 'Inloggen'}
           </button>
         </form>
+        <div className="loginPortalSwitch">
+          <strong>Ben je bartender?</strong>
+          <p>Gebruik de aparte crewomgeving voor diensten, uren en facturen.</p>
+          <Link href="/crew">Open Crewportaal →</Link>
+        </div>
+        <Link href="/activate" className="textButton">Account activeren</Link>
         <Link href="/forgot-password" className="textButton">Wachtwoord vergeten?</Link>
       </section>
     </main>

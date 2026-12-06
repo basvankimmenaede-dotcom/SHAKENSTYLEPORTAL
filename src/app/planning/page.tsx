@@ -25,6 +25,7 @@ import ProjectChecklistProgress from '@/components/ProjectChecklistProgress';
 import TodoistTaskItem from '@/components/TodoistTaskItem';
 import PlanningAutoRefresh from '@/components/PlanningAutoRefresh';
 import CrewPlanningPopup from '@/components/CrewPlanningPopup';
+import PersonnelHoursCard from '@/components/PersonnelHoursCard';
 import PlanningTaskCreateButton from '@/components/PlanningTaskCreateButton';
 import PlanningTaskFilterControls from '@/components/PlanningTaskFilterControls';
 import PlanningTaskDragManager from '@/components/PlanningTaskDragManager';
@@ -665,11 +666,12 @@ export default async function PlanningPage() {
           <span className="planningMetricIcon returns">↩</span>
           <div><small>Niet retour</small><strong>{overdueReturnProjects.length}</strong><em>{overdueReturnProjects.length ? 'openstaand' : 'alles retour'}</em></div>
         </div>
+        {profile.role === 'admin' ? <PersonnelHoursCard /> : null}
         {canSeeBilling ? (
-          <a className="planningMetricCard" href="/planning/billing">
+          <Link className="planningMetricCard" href="/planning/billing">
             <span className="planningMetricIcon billing">€</span>
-            <div><small>Facturatie</small><strong>{openBillingItems.length}</strong><em>{openBillingItems.length ? 'openstaand' : 'bijgewerkt'}</em></div>
-          </a>
+            <div><small>Uitgaande facturen</small><strong>{openBillingItems.length}</strong><em>{openBillingItems.length ? 'openstaand' : 'bijgewerkt'}</em></div>
+          </Link>
         ) : null}
         {closingRequired ? (
           <a className="planningMetricCard" href="/planning/afsluitlijst">
@@ -771,7 +773,7 @@ export default async function PlanningPage() {
                 assignees={assignees}
                 canChooseOffice={profile.role === 'admin'}
                 projects={planning.allProjects
-                  .filter((project) => project.number)
+                  .filter((project) => project.number && project.task_selectable !== false)
                   .sort((a, b) => {
                     const aDate = a.usageperiod_start ?? a.planperiod_start ?? '';
                     const bDate = b.usageperiod_start ?? b.planperiod_start ?? '';
