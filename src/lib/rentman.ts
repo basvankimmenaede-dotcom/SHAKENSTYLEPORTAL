@@ -810,6 +810,7 @@ export type RentmanPersonnelMember = NonNullable<RentmanPlanningCrewAssignment['
 
 export type RentmanPersonnelAssignment = {
   id: number;
+  crewmember?: RentmanPersonnelMember | null;
   planperiod_start?: string | null;
   planperiod_end?: string | null;
   hours_planned?: number | null;
@@ -826,14 +827,14 @@ export async function getPlanningPersonnelMembers() {
   );
 }
 
-export async function getPlanningPersonnelAssignments(crewId: number, startDate: string, endDate: string) {
+export async function getPlanningPersonnelAssignments(crewId: number | null, startDate: string, endDate: string) {
   const params = new URLSearchParams({
-    fields: 'id,function,planperiod_start,planperiod_end,hours_planned,transport',
-    expand: 'function,function.group',
-    crewmember: `/crew/${crewId}`,
+    fields: 'id,function,crewmember,planperiod_start,planperiod_end,hours_planned,transport',
+    expand: 'function,function.group,crewmember',
     sort: '+id',
     limit: '300',
   });
+  if (crewId !== null) params.set('crewmember', `/crew/${crewId}`);
   // Include a UTC buffer; the page filters the actual Amsterdam dates.
   params.set('planperiod_start[lte]', planningDateTime(addDays(endDate, 1), true));
   params.set('planperiod_end[gte]', planningDateTime(addDays(startDate, -1)));
