@@ -29,6 +29,7 @@ export default function UnifiedSidebar({
     ...(canViewPlanning||admin?[
       {href:'/planning',label:'Planning',icon:CalendarDays,exact:true},
       {href:'/planning/open-shifts',label:'Open diensten',icon:CalendarClock},
+      {href:'/planning/personeel',label:'Personeelsoverzicht',icon:Users},
       {href:'/planning/rentman-wijzigingen',label:'Rentman wijzigingen',icon:SlidersHorizontal}
     ]:[]),
     ...(canViewChecklists||admin?[
