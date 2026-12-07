@@ -5,6 +5,7 @@ import { Maximize, Minimize, Pause, Play, SkipForward, X, AlertCircle } from 'lu
 import { addCalendarDays, amsterdamDateKey, amsterdamDayStart, buildTvAgendaWindow, type TvAgendaProject, type TvAgendaSnapshot } from '@/lib/planning-tv';
 import { cursorForPage, paginateTvDays, reconcileTvCursor, type TvCursor, type TvDetailItem } from '@/lib/planning-tv-display';
 import styles from './PlanningTvDashboard.module.css';
+import { agendaRoundFinished } from '@/lib/planning-tv-day';
 
 const ROTATE_MS = 20_000;
 const REFRESH_MS = 30_000;
@@ -44,7 +45,7 @@ function ProjectCard({ item, project, active = false }: { item: TvDetailItem; pr
   </article>;
 }
 
-export default function PlanningTvDashboard({ initialSnapshot, initialError = null }: { initialSnapshot: TvAgendaSnapshot | null; initialError?: string | null }) {
+export default function PlanningTvDashboard({ initialSnapshot, initialError = null, onRoundComplete }: { initialSnapshot: TvAgendaSnapshot | null; initialError?: string | null; onRoundComplete?: () => void }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const [error, setError] = useState(initialError);
   const [accessError, setAccessError] = useState(false);
@@ -100,9 +101,10 @@ export default function PlanningTvDashboard({ initialSnapshot, initialError = nu
 
   const goNext = useCallback(() => {
     const state = rotationState.current;
+    if (onRoundComplete && agendaRoundFinished(state.currentIndex, state.pages.length)) { onRoundComplete(); return; }
     if (state.pages.length) setCursor(cursorForPage(state.pages[(state.currentIndex + 1) % state.pages.length]));
     setCycleStartedAt(Date.now());
-  }, []);
+  }, [onRoundComplete]);
 
   useEffect(() => { const clock = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(clock); }, []);
   useEffect(() => {

@@ -399,3 +399,56 @@ test('overdue return status ignores administrative closure and unconfirmed jobs'
   ];
   assert.deepEqual(plain(getOverdueReturnProjects(candidates, '2026-12-06').projects.map(project => project.id)), [2]);
 });
+
+
+test('TV cycle uses 10 minutes today, 3 minutes tomorrow, and one agenda pass', () => {
+  const d=loadTs('src/lib/planning-tv-day.ts',{'./planning-tv':domain});
+  assert.equal(d.DAY_PHASE_MS.today,600000);
+  assert.equal(d.DAY_PHASE_MS.tomorrow,180000);
+  assert.equal(d.nextTvPhase('today'),'tomorrow');
+  assert.equal(d.nextTvPhase('tomorrow'),'agenda');
+  assert.equal(d.nextTvPhase('agenda'),'today');
+  assert.equal(d.agendaRoundFinished(0,3),false);
+  assert.equal(d.agendaRoundFinished(2,3),true);
+  assert.equal(d.agendaRoundFinished(0,0),true);
+});
+test('TV personnel separates actual personal travel and work intervals',()=>{
+  const d=loadTs('src/lib/planning-tv-day.ts',{'./planning-tv':domain});
+  const fn={planperiod_start:'2026-12-10T14:00:00+01:00',planperiod_end:'2026-12-10T16:00:00+01:00'};
+  const timing=d.personnelTiming({planperiod_start:'2026-12-10T13:41:00+01:00',planperiod_end:'2026-12-10T16:19:00+01:00',transport:'round_trip',function:fn});
+  assert.deepEqual(plain(timing.segments.map(s=>s.kind)),['travel','work','travel']);
+  assert.equal(timing.segments[0].end-timing.segments[0].start,19*60000);
+  assert.equal(timing.segments[2].end-timing.segments[2].start,19*60000);
+  const vehicle=d.vehicleTiming({transport:'No transport',function:fn},[timing]);
+  assert.equal(vehicle.start,timing.start);
+  assert.equal(vehicle.end,timing.end);
+  assert.equal(d.vehicleTiming({transport:'No transport',function:fn}).start,Date.parse(fn.planperiod_start));
+});
+test('TV daily timeline includes overnight shifts and carryover without showing tomorrow shifts early',()=>{
+  const d=loadTs('src/lib/planning-tv-day.ts',{'./planning-tv':domain});
+  const booking=(id,start,end)=>({id,projectId:1,label:'Job',role:'Bartender',start:Date.parse(start),end:Date.parse(end),segments:[{start:Date.parse(start),end:Date.parse(end),kind:'work'}]});
+  const a=booking('a','2026-12-10T18:30:00+01:00','2026-12-11T01:30:00+01:00');
+  const b=booking('b','2026-12-11T14:00:00+01:00','2026-12-11T16:00:00+01:00');
+  const snapshot={date:'2026-12-10',people:[{id:1,name:'Crew',role:'Bartender',bookings:[a,b]}],vehicles:[{id:18,name:'Iveco',role:'',bookings:[]}],warnings:[],fetchedAt:new Date().toISOString()};
+  const today=d.dayTimeline(snapshot,'2026-12-10'),tomorrow=d.dayTimeline(snapshot,'2026-12-11');
+  assert.deepEqual(plain(today.people[0].bookings.map(b=>b.id)),['a']);
+  assert.equal(today.people[0].bookings[0].end,a.end);
+  assert.equal(tomorrow.people[0].bookings[0].start,Date.parse('2026-12-11T00:00:00+01:00'));
+  assert.equal(tomorrow.people[0].bookings.length,2);
+  assert.equal(today.vehicles.length,1);
+  assert.equal(today.bookedVehicles,0);
+  assert.equal(d.bookingLanes([a,{...a,id:'overlap'}]).count,2);
+});
+test('TV day API denies unauthorized accounts before reading crew data',async()=>{
+  for(const [user,profile,level,status] of [[null,null,'none',401],[{id:'u'},null,'none',403],[{id:'u'},{role:'warehouse'},'own',403],[{id:'u'},{role:'admin'},'none',200],[{id:'u'},{role:'warehouse'},'view',200]]){
+    let reads=0;
+    const route=loadTs('src/app/api/planning/tv/day/route.ts',{
+      'next/server':{NextResponse:{json:(body,options={})=>({body,status:options.status??200,headers:options.headers})}},
+      '@/lib/auth':{getUserPermissionLevel:async()=>level,permissionAtLeast:l=>['view','manage'].includes(l)},
+      '@/lib/supabase/server':{createClient:async()=>({auth:{getUser:async()=>({data:{user},error:null})},from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:profile,error:null})})})})})},
+      '@/lib/planning-tv':domain,
+      '@/lib/rentman-planning-day':{getTvDaySnapshot:async()=>{reads++;return {people:[],vehicles:[]};}}
+    });
+    const result=await route.GET();assert.equal(result.status,status);assert.equal(reads,status===200?1:0);assert.match(result.headers['Cache-Control'],/private, no-store/);
+  }
+});

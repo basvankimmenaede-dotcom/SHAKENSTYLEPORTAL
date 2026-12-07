@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { requirePlanningUser } from '@/lib/auth';
 import { getTvAgendaSnapshot } from '@/lib/rentman-planning-tv';
-import PlanningTvDashboard from '@/components/PlanningTvDashboard';
+import PlanningTvCycle from '@/components/PlanningTvCycle';
 
 export const metadata: Metadata = { title: 'TV agenda · SHAKENSTYLE' };
 export const dynamic = 'force-dynamic';
@@ -11,8 +11,8 @@ export default async function PlanningTvPage() {
   await requirePlanningUser();
   try {
     const snapshot = await getTvAgendaSnapshot();
-    return <PlanningTvDashboard initialSnapshot={snapshot} />;
+    return <PlanningTvCycle initialSnapshot={snapshot} />;
   } catch {
-    return <PlanningTvDashboard initialSnapshot={null} initialError="De agenda kan nog niet uit Rentman worden geladen. We proberen het automatisch opnieuw." />;
+    return <PlanningTvCycle initialSnapshot={null} initialError="De agenda kan nog niet uit Rentman worden geladen. We proberen het automatisch opnieuw." />;
   }
 }
