@@ -242,6 +242,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
     const documents=extractions.filter(x=>x.message_id===mail.id);
     const handled=documents.filter(x=>x.linked_invoice_id||reviews.some(r=>r.extraction_id===x.id)).length;
     const options=documents.filter(x=>x.linked_invoice_id).map(x=>({id:x.linked_invoice_id!,filename:x.filename}));
+    const duplicateDocument=documents.find(x=>x.status!=='linked'&&x.existing_invoice?.exact_match);
     const hasPdf=Array.isArray(mail.attachments)&&mail.attachments.length>0;
     const isExpanded=expanded===mail.id;
     return <article className="invoiceReviewItem" key={mail.id}>
@@ -249,7 +250,12 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
        <span className="invoiceReviewItemSubject"><strong>{mail.subject||'Zonder onderwerp'}</strong><small>{mail.sender||'Afzender onbekend'}</small></span>
        <span className="invoiceReviewItemMeta">{displayDate(mail.received_at)}</span>
        <span className="invoiceReviewItemMeta">{mail.attachments?.length||0} PDF</span>
-       <span className={'invoiceReviewStatus '+(handled===mail.attachments?.length?'linked':'')}>{handled===mail.attachments?.length?'Alle bijlagen verwerkt':handled?'Deels verwerkt ('+handled+'/'+mail.attachments?.length+')':documents.every(x=>x.status==='failed')?'Controle nodig':'Uitgelezen'}</span>
+       <span className={'invoiceReviewStatus '+(duplicateDocument?'warning':handled===mail.attachments?.length?'linked':'')}>
+        {duplicateDocument?'Dubbel: '+duplicateDocument.invoice_number:
+         handled===mail.attachments?.length?'Alle bijlagen verwerkt':
+         handled?'Deels verwerkt ('+handled+'/'+mail.attachments?.length+')':
+         documents.every(x=>x.status==='failed')?'Controle nodig':'Uitgelezen'}
+       </span>
        <span className="invoiceReviewChevron">{isExpanded?'−':'+'}</span>
       </button>
       {isExpanded&&<div className="invoiceReviewExpanded">
