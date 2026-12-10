@@ -56,7 +56,7 @@ export function compareInvoiceToShiftReports(input:{
   // Same bartender + same project, never a different bartender on the same job.
   const previousInvoiceClaims:PreviousInvoiceClaim[]=(input.otherInvoices||[])
    .filter(i=>i.id!==input.currentInvoiceId&&i.crew_member_id===crewMemberId
-    &&['received','in_review','correction_needed','correction_sending','approved'].includes(i.status))
+    &&['received','in_review','approved'].includes(i.status))
    .flatMap(i=>(i.project_lines||[])
      .filter(l=>l.project_number===n)
      .map(l=>({invoiceId:i.id,invoiceNumber:i.invoice_number,status:i.status,workHours:l.work_hours??null})));
