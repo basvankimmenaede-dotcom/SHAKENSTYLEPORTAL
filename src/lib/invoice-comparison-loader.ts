@@ -3,7 +3,7 @@ import {createAdminClient} from '@/lib/supabase/admin';
 import type {InvoiceProjectLine} from '@/lib/invoice-project-recognition';
 import {
  compareInvoiceToShiftReports,type InvoiceCheck,
- type InvoiceProjectRef,type InvoiceAssignment,type InvoiceShiftReport,type CrewRateAgreement
+ type InvoiceProjectRef,type InvoiceAssignment,type InvoiceShiftReport,type CrewRateAgreement,type OtherCrewInvoice
 } from '@/lib/invoice-shift-comparison';
 
 export type ReviewInvoiceInput={id:string;crew_member_id:string;project_numbers:string[]|null;project_lines:unknown};
@@ -27,6 +27,18 @@ export async function loadCrewInvoiceComparisons(invoices:ReviewInvoiceInput[]):
   .select('crew_member_id,valid_from,hourly_rate_eur').in('crew_member_id',crewIds).limit(5000);
  if(rateResult.error)throw new Error('Afgesproken crewtarieven konden niet worden geladen.');
  const agreements=(rateResult.data||[]) as CrewRateAgreement[];
+ // Prior invoices are project claims, not outgoing client invoices.
+ // Include both pending and approved claims, but never rejected ones.
+ const priorRows=await db.from('crew_invoices')
+  .select('id,crew_member_id,invoice_number,status,project_lines')
+  .in('crew_member_id',crewIds)
+  .in('status',['received','in_review','correction_needed','correction_sending','approved']).limit(5000);
+ if(priorRows.error||((priorRows.data||[]).length===5000))
+  throw new Error('Controle op eerder gefactureerde uren kon niet volledig worden uitgevoerd.');
+ const otherInvoices=(priorRows.data||[]).map(row=>({
+  id:row.id,crew_member_id:row.crew_member_id,invoice_number:row.invoice_number,status:row.status,
+  project_lines:Array.isArray(row.project_lines)?row.project_lines:[] 
+ })) as OtherCrewInvoice[];
  let assignments:InvoiceAssignment[]=[];
  const reports:InvoiceShiftReport[]=[];
  if(projectIds.length){
@@ -49,7 +61,8 @@ export async function loadCrewInvoiceComparisons(invoices:ReviewInvoiceInput[]):
   const lines=(Array.isArray(inv.project_lines)?inv.project_lines:[]) as InvoiceProjectLine[];
   initial[inv.id]=compareInvoiceToShiftReports({
    crewMemberId:inv.crew_member_id,projectNumbers:valid,projectLines:lines,
-   catalog,assignments,reports,billing:[],agreements
+   catalog,assignments,reports,billing:[],agreements,
+   currentInvoiceId:inv.id,otherInvoices
   });
  }
  return initial;
