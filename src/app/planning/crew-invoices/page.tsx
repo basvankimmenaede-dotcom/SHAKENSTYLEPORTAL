@@ -17,7 +17,7 @@ export const dynamic='force-dynamic';
 const PAGE_SIZE=25;
 const INVOICE_FIELDS='id,crew_member_id,supplier_id,cost_category,invoice_number,invoice_date,total_amount,status,correction_reason,created_at,updated_at,approved_first_by,approved_second_by,approval_policy_one,approval_policy_two,forward_to,forward_attempted_at,forwarded_at,forward_error,project_numbers,project_lines';
 const REVIEW_FIELDS='id,message_id,attachment_index,filename,storage_path,status,invoice_number,invoice_date,total_amount,supplier_name,ai_fields,detected_emails,text_preview,processing_provider,processed_at,suggested_crew_member_id,match_strength,match_reason,extraction_notes,linked_invoice_id,project_numbers,project_lines';
-type Query={view?:string;page?:string;inboxPage?:string;q?:string};
+type Query={view?:string;page?:string;inboxPage?:string;q?:string;invoice?:string};
 function pager(view:string,page:number,count:number,other:string=''){
  const pages=Math.ceil(count/PAGE_SIZE);
  if(pages<2)return null;
@@ -143,15 +143,40 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     &&project.rateStatus!=='match'&&project.rateStatus!=='not_checked'));
  }) :allMapped;
  const filteredInvoices=view==='differences'?visibleInvoices.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE):visibleInvoices;
+ // Check every incoming PDF against registered invoices, INCLUDING the archive.
+ // A paginated approval list is not a reliable duplicate index.
+ const numbersFromInbox=[...new Set((openPdfs.data||[])
+  .filter(e=>!e.linked_invoice_id&&e.invoice_number)
+  .map(e=>String(e.invoice_number)))].slice(0,250);
+ const previouslyRegistered=numbersFromInbox.length
+  ?await db.from('crew_invoices')
+   .select('id,invoice_number,invoice_date,total_amount,status,crew_member_id,supplier_id,project_numbers')
+   .in('invoice_number',numbersFromInbox).limit(500)
+  :{data:[],error:null};
+ if(previouslyRegistered.error)throw new Error('Controle op bestaande facturen kon niet worden geladen.');
+ const registeredInvoices=previouslyRegistered.data||[];
  const extractRows=(openPdfs.data||[]).map(e=>{
   const {text_preview:text,...safe}=e;
   if(e.linked_invoice_id)return safe;
+  const duplicateCandidates=registeredInvoices.filter(row=>String(row.invoice_number).toLowerCase()===
+    String(e.invoice_number||'').toLowerCase());
+  const exact=duplicateCandidates.find(row=>e.invoice_date===row.invoice_date
+   &&e.total_amount!==null&&row.total_amount!==null
+   &&Math.abs(Number(e.total_amount)-Number(row.total_amount))<0.01);
+  const existing=exact||duplicateCandidates[0];
+  const existingInvoice=existing?{
+   id:existing.id,invoice_number:existing.invoice_number,status:existing.status,
+   invoice_date:existing.invoice_date,total_amount:Number(existing.total_amount),
+   name:existing.supplier_id?supplierNames.get(existing.supplier_id)||'Leverancier':
+    names.get(existing.crew_member_id||'')||'Bartender',
+   project_numbers:existing.project_numbers||[],exact_match:Boolean(exact)
+  }:null;
   const fields=(e.ai_fields||{}) as Record<string,{value?:string}>;
   const match=findCrewInvoiceMatch({
    supplierName:e.supplier_name||null,supplierEmail:fields.supplier_email?.value||null,
    detectedEmails:e.detected_emails||[],documentText:text||null
   },members);
-  return {...safe,suggested_crew_member_id:match.suggestedCrewMemberId,
+  return {...safe,existing_invoice:existingInvoice,suggested_crew_member_id:match.suggestedCrewMemberId,
    match_strength:match.strength,match_reason:match.reason};
  });
  const archiveInvoices=allMapped.map(inv=>({
@@ -187,14 +212,14 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   {view==='archive'?<>
    <div className="invoiceSectionHeader"><h2>Afgehandelde en afgekeurde facturen</h2>
     <span>{invoicesResult.count||0} facturen · 25 per pagina</span></div>
-   <InvoiceArchiveList invoices={archiveInvoices}
+   <InvoiceArchiveList invoices={archiveInvoices} highlightedInvoiceId={query.invoice||null}
     emails={(archivedEmailsResult?.data||[]) as {id:string;subject:string|null;sender:string|null;received_at:string|null;archive_reason:string|null;archived_at:string|null}[]}
     comparisons={comparisons} canManage={canManage}/>
    {pager(view,page,invoicesResult.count||0,searchQuery)}
   </>:view==='differences'?<>
    <div className="invoiceSectionHeader"><h2>Afwijkingen & ontbrekende shiftrapporten</h2>
     <span>{visibleInvoices.length} binnen de meest recente 300 openstaande facturen</span></div>
-   {filteredInvoices.length?<CrewInvoiceAdminList invoices={filteredInvoices} comparisons={comparisons}
+   {filteredInvoices.length?<CrewInvoiceAdminList highlightedInvoiceId={query.invoice||null} invoices={filteredInvoices} comparisons={comparisons}
     canManage={canManage} currentUserId={session.user.id} approvers={approvers}
     configuredOne={config.approver_one||''} configuredTwo={config.approver_two||''}
     configuredForwardTo={config.forward_email}/>:
@@ -215,7 +240,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
    <section className="invoiceOfficePending">
     <div className="invoiceSectionHeader"><h2>Gekoppeld · wacht op controle</h2>
      <span>{invoicesResult.count||0} facturen</span></div>
-    <CrewInvoiceAdminList invoices={visibleInvoices} comparisons={comparisons}
+    <CrewInvoiceAdminList highlightedInvoiceId={query.invoice||null} invoices={visibleInvoices} comparisons={comparisons}
      canManage={canManage} currentUserId={session.user.id} approvers={approvers}
      configuredOne={config.approver_one||''} configuredTwo={config.approver_two||''}
      configuredForwardTo={config.forward_email}/>
