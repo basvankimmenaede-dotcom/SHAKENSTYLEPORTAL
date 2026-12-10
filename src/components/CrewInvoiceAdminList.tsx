@@ -112,12 +112,10 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     </button>
     {expandedNow&&<div id={'invoice-details-'+inv.id} className="invoiceCompactDetails">
     {inv.correction_reason&&<p className="muted">Correctiereden: {inv.correction_reason}</p>}
-    {supplierInvoice?<div className="invoiceSupplierReview">
-      <strong>Leveranciersfactuur</strong>
-      <p><span>Kostensoort: </span><strong>{INVOICE_COST_CATEGORY_LABELS[inv.cost_category as InvoiceCostCategory]||'Overig'}</strong></p>
-      <p><span>Project: </span>{(inv.project_numbers||[]).length?(inv.project_numbers||[]).map(n=>'#'+n).join(' · '):'Geen project gekoppeld · algemene bedrijfskosten'}</p>
-      <small>Controleer het bedrag, de factuurregels en eventueel de bestelling met de originele PDF. Voor leveranciers is geen shiftrapport vereist.</small>
-     </div>:<InvoiceShiftComparison comparison={review}/>}
+    {supplierInvoice?<div className="invoiceSupplierCompact">
+      <strong>Leverancier · {INVOICE_COST_CATEGORY_LABELS[inv.cost_category as InvoiceCostCategory]||'Overig'}</strong>
+      <span>{(inv.project_numbers||[]).length?(inv.project_numbers||[]).map(n=>'#'+n).join(' · '):'Algemene kosten'} · Geen shiftrapport nodig</span>
+     </div>:<InvoiceShiftComparison comparison={review}/>} 
     {canEdit&&editId===inv.id&&<div className="invoiceProjectEditor">
       <strong>Projectgegevens controleren</strong>
       <label><span>Projectnummer(s)</span><input className="input" value={editProjects}
@@ -163,29 +161,34 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve')}>
       {saving===inv.id?'Verwerken…':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
      </button>}
-     {canDecline&&(selected===inv.id?<div className="invoiceApprovalCorrection">
-       <strong>{decision==='reject'?'Factuur afkeuren':'Correctie aanvragen bij de bartender'}</strong>
-       <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Waarom keur je deze factuur af?':'Wat moet de bartender aanpassen?'}</label>
-       <textarea id={'reason-'+inv.id} className="input" rows={3} maxLength={1500} value={reason}
-        onChange={e=>setReason(e.target.value)} placeholder="Bijvoorbeeld: op de factuur staat 5,5 uur, het shiftrapport vermeldt 5,75 uur."/>
-       <p className="muted">{decision==='reject'
-        ?'Afkeuren verplaatst de factuur naar het archief. Er gaat geen e-mail uit; het eerste akkoord vervalt.'
-        :'De bartender ontvangt een correctiemail. Het eerste akkoord vervalt; de nieuwe PDF moet opnieuw worden gecontroleerd.'}</p>
-       <div><button className={decision==='reject'?'button secondary':'button orange'} type="button"
-        disabled={Boolean(saving)||reason.trim().length<8}
-        onClick={()=>{
-         if(decision==='reject'&&!window.confirm('Factuur afkeuren en niet doorsturen naar de boekhouding?'))return;
-         void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()});
-        }}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
-       <button className="button secondary" type="button" disabled={Boolean(saving)}
-        onClick={()=>{setSelected(null);setReason('');setError('')}}>Annuleren</button></div>
-      </div>:<div className="invoiceDeclineActions">
-       <button className="button secondary" type="button" disabled={Boolean(saving)}
-        onClick={()=>{setSelected(inv.id);setDecision('reject');setReason('');setError('')}}>Afkeuren</button>
-       <button className="button secondary" type="button" disabled={Boolean(saving)}
-        onClick={()=>{setSelected(inv.id);setDecision('correct');setReason('');setError('')}}>Correctie aanvragen</button>
-      </div>)}
+     {canDecline&&<div className="invoiceDeclineActions">
+      {selected===inv.id
+       ?<button className="button secondary" type="button" disabled={Boolean(saving)}
+         onClick={()=>{setSelected(null);setReason('');setError('')}}>Annuleren</button>
+       :<>
+        <button className="button secondary" type="button" disabled={Boolean(saving)}
+         onClick={()=>{setSelected(inv.id);setDecision('reject');setReason('');setError('')}}>Afkeuren</button>
+        {!supplierInvoice&&<button className="button secondary" type="button" disabled={Boolean(saving)}
+         onClick={()=>{setSelected(inv.id);setDecision('correct');setReason('');setError('')}}>Correctie aanvragen</button>}
+       </>}
+      </div>}
     </div>
+    {canDecline&&selected===inv.id&&<div className="invoiceApprovalCorrection">
+     <strong>{decision==='reject'?'Factuur afkeuren':'Correctie aanvragen bij de bartender'}</strong>
+     <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Waarom keur je deze factuur af?':'Wat moet de bartender aanpassen?'}</label>
+     <textarea id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
+      onChange={e=>setReason(e.target.value)}
+      placeholder={decision==='reject'?'Korte reden voor de administratie':'Welke uren, tarieven of onkosten moeten worden gecorrigeerd?'}/>
+     <div className="invoiceApprovalCorrectionFoot">
+      <small>{decision==='reject'?'Archiveren zonder e-mail; eventuele eerste goedkeuring vervalt.':'De bartender krijgt een correctiemail; de eerdere goedkeuring vervalt.'}</small>
+      <button className={decision==='reject'?'button secondary':'button orange'} type="button"
+       disabled={Boolean(saving)||reason.trim().length<8}
+       onClick={()=>{
+        if(decision==='reject'&&!window.confirm('Factuur afkeuren en niet doorsturen naar de boekhouding?'))return;
+        void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()});
+       }}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
+     </div>
+    </div>}
     </div>}
    </section>;
   })}
