@@ -13,11 +13,9 @@ type Destination={name:string;desc:string;href:string;icon:LucideIcon};
 type Group={label:string;desc:string;url:string;icon:LucideIcon;entries:Destination[]};
 const sections:Record<'personnel'|'customers'|'internal',Group>={
  personnel:{label:'Personeel',desc:'Bartenders, crewtoegang, diensten, uren en crewfacturen.',url:'/admin/personeel',icon:UsersRound,entries:[
-  {name:'Crewprofielen',desc:'Portaaltoegang, bedrijfsgegevens en factuuradres per medewerker.',href:'/admin/users/crew',icon:UserRoundCog},
+  {name:'Crewadministratie',desc:'Alle profielen, portaaltoegang, loginstatus, bedrijfsgegevens en tarieven.',href:'/admin/users/crew',icon:UserRoundCog},
   {name:'Diensten & uren',desc:'Planning, crewshifts en geregistreerde uren.',href:'/planning',icon:CalendarDays},
-  {name:'Crewfacturen',desc:'Facturen ontvangen, koppelen, controleren en goedkeuren.',href:'/planning/crew-invoices',icon:ReceiptText},
-  {name:'Tarieven & contracturen',desc:'Contracturen, tariefbronnen en de financiële koppeling.',href:'/admin/personeel/tarieven',icon:Clock3},
-  {name:'Crew-loginstatus',desc:'Portaalstatus, loginaccount en Rentman-informatie.',href:'/admin/personeel/inloggen',icon:KeyRound},
+  {name:'Crewfacturen',desc:'Ingekomen facturen controleren en goedkeuren.',href:'/planning/crew-invoices',icon:ReceiptText},
   {name:'Open diensten',desc:'Beschikbare diensten en personeelsplanning.',href:'/planning/open-shifts',icon:ClipboardList}
  ]},
  customers:{label:'Klanten',desc:'Klantbedrijven, contactpersonen, merken en portaaltoegang.',url:'/admin/klanten',icon:Building2,entries:[
