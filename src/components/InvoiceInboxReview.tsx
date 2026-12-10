@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
+import Link from 'next/link';
 import {FileText,RefreshCw,AlertCircle,Link2} from 'lucide-react';
 import InvoiceAttachmentDecision,{type AttachmentReview} from './InvoiceAttachmentDecision';
 import {INVOICE_SUPPLIER_CATEGORIES,INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory,type InvoiceSupplier} from '@/lib/invoice-suppliers';
@@ -13,7 +14,14 @@ type Extraction={
  suggested_crew_member_id:string|null;match_strength:string|null;match_reason:string|null;extraction_notes:string|null;linked_invoice_id:string|null;
  processing_provider:string|null;processed_at:string|null;
  project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
+ existing_invoice?:{id:string;invoice_number:string;status:string;invoice_date:string|null;total_amount:number|null;
+  name:string;project_numbers:string[];exact_match:boolean}|null;
 };
+function existingInvoiceUrl(inv:{id:string;invoice_number:string;status:string}){
+ const view=['approved','rejected'].includes(inv.status)?'archive':'open';
+ return '/planning/crew-invoices?view='+view+'&q='+encodeURIComponent(inv.invoice_number)+
+  '&invoice='+encodeURIComponent(inv.id)+'#invoice-'+inv.id;
+}
 type Member={id:string;full_name:string;company_name:string|null;company_alias:string|null;invoice_email:string|null;email:string|null;rentman_email:string|null;login_email_override:string|null};
 function displayDate(date:string|null){return date?new Date(date).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}):'Onbekend';}
 function statusLabel(status:string){
@@ -79,7 +87,23 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     <button type="button" className="button secondary" disabled={busy} onClick={()=>run(item.message_id,{action:'extract'})}>Opnieuw herkennen</button>
    </div>}
   </div>:<>
-   <div className="invoiceQuickReview">
+   {!linked&&item.existing_invoice&&<div className="invoiceDuplicateNotice" role="status">
+    <div><strong>{item.existing_invoice.exact_match?'Factuur bestaat al':'Mogelijk dubbel factuurnummer'}</strong>
+      <span>{item.existing_invoice.name} · {item.existing_invoice.invoice_number} ·
+       {item.existing_invoice.total_amount===null?' bedrag onbekend':
+        Number(item.existing_invoice.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}
+       {' · '}{item.existing_invoice.status==='approved'?'Goedgekeurd':item.existing_invoice.status==='rejected'?'Afgekeurd':'Nog in behandeling'}
+       {item.existing_invoice.project_numbers?.length?' · '+item.existing_invoice.project_numbers.map(n=>'#'+n).join(', '):''}
+      </span>
+    </div>
+    <div className="invoiceDuplicateActions">
+      <Link href={existingInvoiceUrl(item.existing_invoice)} className="button secondary">Bestaande factuur bekijken</Link>
+      {canManage&&item.existing_invoice.exact_match&&<button type="button" className="button secondary" disabled={busy}
+       onClick={()=>run(item.message_id,{action:'archive',reason:'Duplicaat van factuur '+item.existing_invoice!.invoice_number})}>
+       Als duplicaat archiveren</button>}
+    </div>
+   </div>}
+  <div className="invoiceQuickReview">
     <div className="invoiceQuickFacts">
      <div><small>Factuurnummer</small><strong>{invoiceNumber||'Niet herkend'}</strong></div>
      <div><small>Factuurdatum</small><strong>{invoiceDate?new Date(invoiceDate+'T12:00:00').toLocaleDateString('nl-NL'):'Niet herkend'}</strong></div>
@@ -174,6 +198,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
  const [busy,setBusy]=useState<string|null>(null);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
+ const [duplicateLink,setDuplicateLink]=useState<string|null>(null);
  useEffect(()=>{
   if(!notice)return;
   const timer=window.setTimeout(()=>setNotice(''),5000);
@@ -185,7 +210,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
  const router=useRouter();
  async function run(id:string,payload:Record<string,unknown>){
   if(busy)return;
-  setBusy(id);setError('');setNotice('');
+  setBusy(id);setError('');setNotice('');setDuplicateLink(null);
   try{
    const endpoint=payload.action==='classify'||payload.action==='reopen'?
     '/api/crew/admin/invoice-attachments/':'/api/crew/admin/invoice-extraction/';
@@ -194,7 +219,11 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
    });
    const contentType=response.headers.get('content-type')||'';
    const data=contentType.includes('application/json')?await response.json():{error:'De server gaf geen geldig antwoord. Controleer je sessie of probeer opnieuw.'};
-   if(!response.ok)throw new Error(data.error||'Verwerken is mislukt.');
+   if(!response.ok){
+    if(response.status===409&&typeof data.existingInvoiceUrl==='string'&&data.existingInvoiceUrl.startsWith('/planning/crew-invoices?'))
+     setDuplicateLink(data.existingInvoiceUrl);
+    throw new Error(data.error||'Verwerken is mislukt.');
+   }
    setNotice(data.message||'Verwerkt.');router.refresh();
   }catch(e){setError(e instanceof Error?e.message:'Verwerking mislukt.');}
   finally{setBusy(null);}
@@ -204,7 +233,10 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
    <div><h2>Binnengekomen facturen & bonnetjes</h2><p>Controleer elke PDF afzonderlijk: koppel een factuur, bewaar een bonnetje als mogelijke projectkosten of archiveer een bewijsstuk/duplicaat.</p></div>
    <span className="invoiceReviewCounter">{emails.length} e-mails</span>
   </div>
-  {(error||notice)&&<p className={'invoiceReviewMessage '+(error?'error':'success')} role={error?'alert':'status'}>{error||notice}</p>}
+  {(error||notice)&&<div className={'invoiceReviewMessage '+(error?'error':'success')} role={error?'alert':'status'}>
+   <span>{error||notice}</span>
+   {duplicateLink&&<Link href={duplicateLink}>Bekijk exact deze bestaande factuur</Link>}
+  </div>}
   {!emails.length?<p className="invoiceReviewEmpty">Geen openstaande facturen</p>:
    <div className="invoiceReviewList">{emails.map(mail=>{
     const documents=extractions.filter(x=>x.message_id===mail.id);
