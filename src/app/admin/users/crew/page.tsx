@@ -14,7 +14,7 @@ export default async function CrewProfilesPage(){
    .order('full_name',{ascending:true}),
   admin.from('crew_agreed_hourly_rates')
    .select('crew_member_id,valid_from,hourly_rate_eur,note').order('valid_from',{ascending:false}).limit(5000),
-  admin.from('staff_hour_contracts').select('rentman_crew_id,weekly_hours,is_active').eq('is_active',true),
+  admin.from('staff_hour_contracts').select('rentman_crew_id,weekly_hours,opening_balance_hours,tracking_start_week,is_active').eq('is_active',true),
   admin.auth.admin.listUsers({page:1,perPage:200})
  ]);
  const accounts=[...(first.data?.users||[])];
@@ -35,7 +35,7 @@ export default async function CrewProfilesPage(){
    hourly_rate_eur:Number(rate.hourly_rate_eur),note:rate.note});
   agreements.set(rate.crew_member_id,group);
  }
- const contractByCrew=new Map((contracts.data||[]).map(x=>[Number(x.rentman_crew_id),Number(x.weekly_hours)]));
+ const contractByCrew=new Map((contracts.data||[]).map(x=>[Number(x.rentman_crew_id),x]));
  const members=(profiles.data||[]).map(m=>{
   const loginEmail=String(m.login_email_override||m.email||'').trim().toLowerCase();
   const account=authByEmail.get(loginEmail);
@@ -46,7 +46,9 @@ export default async function CrewProfilesPage(){
    company_name:m.company_name||null,company_alias:m.company_alias||null,invoice_email:m.invoice_email||null,
    active:Boolean(m.active),portal_enabled:Boolean(m.portal_enabled),portal_deleted:Boolean(m.portal_deleted),
    manual_disabled:Boolean(m.manual_disabled),last_synced_at:m.last_synced_at||null,
-   login_state:loginState,contract_weekly_hours:contractByCrew.get(Number(m.rentman_crew_id))??null,
+   login_state:loginState,contract_weekly_hours:contractByCrew.has(Number(m.rentman_crew_id))?Number(contractByCrew.get(Number(m.rentman_crew_id))?.weekly_hours):null,
+   contract_opening_balance:contractByCrew.has(Number(m.rentman_crew_id))?Number(contractByCrew.get(Number(m.rentman_crew_id))?.opening_balance_hours||0):null,
+   contract_start_week:contractByCrew.get(Number(m.rentman_crew_id))?.tracking_start_week||null,
    rates:agreements.get(m.id)||[]
   };
  });
