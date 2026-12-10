@@ -7043,3 +7043,39 @@ table td{font-size:12px}
 .invoiceApprovalCorrectionFoot small{font-size:10px;color:#82766b;max-width:500px;line-height:1.4}
 .invoiceApprovalCompact .invoiceApprovalCorrectionFoot .button{height:auto;min-height:34px;padding:7px 11px;flex:0 0 auto}
 @media(max-width:700px){.invoiceApprovalCompact .invoiceApprovalActions>.button,.invoiceApprovalCompact .invoiceDeclineActions .button{white-space:normal}}
+
+
+/* Single crew administration workspace: compact grouped editing, no separate access screens. */
+.crewAdminEditor{gap:15px;padding:18px}
+.crewAdminQuickStatus{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.crewAdminQuickStatus span{padding:5px 8px;border-radius:7px;background:#f3f1ee;color:#766a5d;font-size:10px;font-weight:650}
+.crewAdminQuickStatus span.good{background:#e8f4e8;color:#277241}
+.crewAdminQuickStatus span.warn{background:#fff0e2;color:#995921}
+.crewAdminSection{display:grid;gap:12px;padding:14px;border:1px solid #e8e2dc;background:#fff;border-radius:10px;min-width:0}
+.crewAdminSectionTitle{display:flex;gap:7px;align-items:center;font-size:13px;font-weight:700}
+.crewAdminSectionTitle svg{color:#bc652b}
+.crewAdminSection .crewProfileAccessControl{padding:10px 12px;gap:11px;background:#faf9f6}
+.crewAdminSection .crewProfileAccessControl .button{min-height:34px;padding:7px 10px;font-size:11px}
+.crewAdminInfoGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.crewAdminInfoGrid>div{display:grid;gap:4px;min-width:0}
+.crewAdminInfoGrid small{font-size:10px;color:#87796d}
+.crewAdminInfoGrid strong{font-size:11px;word-break:break-word}
+.crewAdminCompany .crewProfileFields{gap:10px}
+.crewAdminCompany .crewProfileFields label{gap:5px}
+.crewAdminCompany .crewProfileFields .input{min-height:35px;font-size:12px}
+.crewAdminSaveRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.crewAdminSaveRow small,.crewAdminHint,.crewAdminSync{font-size:11px;color:#84766b;line-height:1.45;margin:0}
+.crewAdminSaveRow .button{min-height:34px;padding:7px 12px}
+.crewAdminRateFields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:9px;align-items:end}
+.crewAdminRateFields label,.crewAdminRateNote{display:grid;gap:5px;min-width:0}
+.crewAdminRateFields label span,.crewAdminRateNote span{font-size:11px;font-weight:680}
+.crewAdminRateFields .input,.crewAdminRateNote .input{width:100%;min-width:0;min-height:35px;font-size:12px}
+.crewAdminRateFields .button{min-height:35px;padding:7px 11px;font-size:11px;white-space:nowrap}
+.crewAdminRateHistory{display:grid;gap:5px;border-top:1px solid #eee6de;padding-top:9px}
+.crewAdminRateHistory>strong{font-size:11px}
+.crewAdminRateHistory>div{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;padding:5px 0;font-size:11px}
+.crewAdminRateHistory>div span{color:#80756b;min-width:110px}
+.crewAdminRateHistory>div small{color:#87776b}
+.crewAdminDot{height:8px;width:8px;flex:0 0 8px;border-radius:100%;background:#c9c1b8}
+.crewAdminDot.good{background:#57a573}
+@media(max-width:710px){.crewAdminRateFields{grid-template-columns:1fr 1fr}.crewAdminRateFields .button{grid-column:1/-1}.crewAdminInfoGrid{grid-template-columns:1fr}.crewAdminEditor{padding:13px}}
