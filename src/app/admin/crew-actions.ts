@@ -76,7 +76,8 @@ export async function saveCrewAgreedRate(data:FormData){
  if(!/^\d{1,3}(?:\.\d{1,2})?$/.test(rateText))return {ok:false,message:'Gebruik een geldig uurtarief in euro, bijvoorbeeld 32,50.'};
  const rate=Number(rateText);
  if(!Number.isFinite(rate)||rate<=0||rate>999)return {ok:false,message:'Uurtarief moet boven € 0 en maximaal € 999 liggen.'};
- if(!/^20\d{2}-\d{2}-\d{2}$/.test(start)||new Date(start+'T12:00:00Z').toISOString().slice(0,10)!==start)
+ const dateMs=Date.parse(start+'T12:00:00Z');
+ if(!/^20\d{2}-\d{2}-\d{2}$/.test(start)||!Number.isFinite(dateMs)||new Date(dateMs).toISOString().slice(0,10)!==start)
   return {ok:false,message:'Controleer de ingangsdatum.'};
  if(note.length>300)return {ok:false,message:'Toelichting maximaal 300 tekens.'};
  const admin=createAdminClient();
