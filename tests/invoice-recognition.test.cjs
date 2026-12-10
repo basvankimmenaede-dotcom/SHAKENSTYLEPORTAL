@@ -718,3 +718,13 @@ test('UI has direct archive link and explicit rejection reason guidance',()=>{
  assert.match(inbox,/Bestaande factuur bekijken/);
  assert.match(inbox,/Als duplicaat archiveren/);
 });
+
+test('An invoice awaiting correction is not counted as an active prior billing claim',()=>{
+ const otherInvoices=[{
+  id:'awaiting-correction',invoice_number:'OLD-1',crew_member_id:'freelancer',status:'correction_needed',
+  project_lines:[{project_number:'11117',work_hours:7.25,hourly_rate:35}]
+ }];
+ const check=crewRateCheck({otherInvoices});
+ assert.equal(check.projects[0].previousInvoiceClaims.length,0);
+ assert.equal(crewInvoiceHoursBlockReason(check),null);
+});
