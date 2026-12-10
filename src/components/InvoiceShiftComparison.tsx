@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import type {InvoiceCheck,ProjectCheck} from '@/lib/invoice-shift-comparison';
 
 export const checkLabels={
@@ -55,6 +56,18 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
       </details>}
      </div>
     </div>
+    {Boolean(item.previousInvoiceClaims?.length)&&<div className="invoicePreviousClaims">
+      <strong>Al eerder gefactureerd op #{item.projectNumber} door deze bartender:</strong>
+      {item.previousInvoiceClaims!.map(claim=><Link key={claim.invoiceId}
+        href={'/planning/crew-invoices?view='+(claim.status==='approved'?'archive':'open')+
+          '&q='+encodeURIComponent(claim.invoiceNumber)+'&invoice='+encodeURIComponent(claim.invoiceId)+
+          '#invoice-'+claim.invoiceId}>
+        {claim.invoiceNumber} ({claim.workHours===null?'uren onbekend':hours(claim.workHours)} · {claim.status==='approved'?'goedgekeurd':'openstaand'})
+       </Link>)}
+      {item.cumulativeOverbilledHours!=null&&item.cumulativeOverbilledHours>0.05&&<span className="invoicePreviousWarning">
+       Samen {hours(item.totalSubmittedHours||0)}, rapport {hours(item.reportedHours)} — {hours(item.cumulativeOverbilledHours)} te veel.
+      </span>}
+    </div>}
     {item.rateStatus&&item.rateStatus!=='not_checked'&&<div className={'invoiceRateComparison '+(item.rateStatus==='difference'?'difference':item.rateStatus==='match'?'match':'pending')}>
      <span><strong>Uurtarief factuur</strong> {item.invoicedHourlyRate===null?'Niet herkend':euro(item.invoicedHourlyRate||0)}</span>
      <span><strong>Afspraak</strong> {item.agreedHourlyRate===null?'Niet ingesteld':euro(item.agreedHourlyRate||0)}</span>
