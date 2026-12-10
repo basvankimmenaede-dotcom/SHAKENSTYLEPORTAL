@@ -28,11 +28,11 @@ export async function loadCrewInvoiceComparisons(invoices:ReviewInvoiceInput[]):
  if(rateResult.error)throw new Error('Afgesproken crewtarieven konden niet worden geladen.');
  const agreements=(rateResult.data||[]) as CrewRateAgreement[];
  // Prior invoices are project claims, not outgoing client invoices.
- // Include both pending and approved claims, but never rejected ones.
+ // Include active and approved claims; rejected and awaiting-correction invoices are not payable.
  const priorRows=await db.from('crew_invoices')
   .select('id,crew_member_id,invoice_number,status,project_lines')
   .in('crew_member_id',crewIds)
-  .in('status',['received','in_review','correction_needed','correction_sending','approved']).limit(5000);
+  .in('status',['received','in_review','approved']).limit(5000);
  if(priorRows.error||((priorRows.data||[]).length===5000))
   throw new Error('Controle op eerder gefactureerde uren kon niet volledig worden uitgevoerd.');
  const otherInvoices=(priorRows.data||[]).map(row=>({
