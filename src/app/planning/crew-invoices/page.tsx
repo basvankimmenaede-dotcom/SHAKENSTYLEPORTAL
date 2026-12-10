@@ -138,7 +138,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  }));
  const visibleInvoices=view==='differences'?allMapped.filter(inv=>{
   const check=comparisons[inv.id];
-  return ['difference','missing_report'].includes(check?.status)
+  return Boolean(check&&['difference','missing_report'].includes(check.status))
    ||Boolean(check?.projects.some(project=>project.rateStatus
     &&project.rateStatus!=='match'&&project.rateStatus!=='not_checked'));
  }) :allMapped;
