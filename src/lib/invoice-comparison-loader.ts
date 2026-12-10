@@ -3,7 +3,7 @@ import {createAdminClient} from '@/lib/supabase/admin';
 import type {InvoiceProjectLine} from '@/lib/invoice-project-recognition';
 import {
  compareInvoiceToShiftReports,type InvoiceCheck,
- type InvoiceProjectRef,type InvoiceAssignment,type InvoiceShiftReport
+ type InvoiceProjectRef,type InvoiceAssignment,type InvoiceShiftReport,type CrewRateAgreement
 } from '@/lib/invoice-shift-comparison';
 
 export type ReviewInvoiceInput={id:string;crew_member_id:string;project_numbers:string[]|null;project_lines:unknown};
@@ -22,6 +22,11 @@ export async function loadCrewInvoiceComparisons(invoices:ReviewInvoiceInput[]):
  const catalog=(directory||[]) as InvoiceProjectRef[];
  const projectIds=[...new Set(catalog.map(p=>p.rentman_project_id))];
  const crewIds=[...new Set(invoices.map(inv=>inv.crew_member_id))];
+ // Fail closed when the negotiated rate store is unavailable. Do not approve from a partial check.
+ const rateResult=await db.from('crew_agreed_hourly_rates')
+  .select('crew_member_id,valid_from,hourly_rate_eur').in('crew_member_id',crewIds).limit(5000);
+ if(rateResult.error)throw new Error('Afgesproken crewtarieven konden niet worden geladen.');
+ const agreements=(rateResult.data||[]) as CrewRateAgreement[];
  let assignments:InvoiceAssignment[]=[];
  const reports:InvoiceShiftReport[]=[];
  if(projectIds.length){
@@ -44,7 +49,7 @@ export async function loadCrewInvoiceComparisons(invoices:ReviewInvoiceInput[]):
   const lines=(Array.isArray(inv.project_lines)?inv.project_lines:[]) as InvoiceProjectLine[];
   initial[inv.id]=compareInvoiceToShiftReports({
    crewMemberId:inv.crew_member_id,projectNumbers:valid,projectLines:lines,
-   catalog,assignments,reports,billing:[]
+   catalog,assignments,reports,billing:[],agreements
   });
  }
  return initial;
