@@ -9,7 +9,7 @@ type Member={
  id:string;rentman_crew_id:number;full_name:string;email:string|null;rentman_email:string|null;
  login_email_override:string|null;company_name:string|null;company_alias:string|null;
  invoice_email:string|null;active:boolean;portal_enabled:boolean;portal_deleted:boolean;manual_disabled:boolean;last_synced_at:string|null;
- login_state:string;contract_weekly_hours:number|null;rates:Rate[];
+ login_state:string;contract_weekly_hours:number|null;contract_opening_balance:number|null;contract_start_week:string|null;rates:Rate[];
 };
 const loginLabels:Record<string,string>={active:'Eerder ingelogd',confirmed:'Login geactiveerd',invited:'Uitnodiging verstuurd',missing:'Geen inlogaccount'};
 const money=(n:number)=>new Intl.NumberFormat('nl-NL',{style:'currency',currency:'EUR'}).format(n);
@@ -86,6 +86,7 @@ function CrewEditor({member,ratesAvailable,loginStatusAvailable}:{member:Member;
     <div><small>Inlogaccount</small><strong>{loginStatusAvailable?loginLabels[member.login_state]||'Onbekend':'Niet beschikbaar'}</strong></div>
     <div><small>Rentman e-mailadres</small><strong>{member.rentman_email||'Niet ingesteld'}</strong></div>
     <div><small>Contracturen (info)</small><strong>{member.contract_weekly_hours===null?'Geen contract':member.contract_weekly_hours+' uur/week'}</strong></div>
+    {member.contract_weekly_hours!==null&&<div><small>Beginsaldo · vanaf week</small><strong>{member.contract_opening_balance??0} uur · {member.contract_start_week||'Niet ingesteld'}</strong></div>}
    </div>
   </section>
   <form onSubmit={saveCompany} className="crewAdminSection crewAdminCompany">
