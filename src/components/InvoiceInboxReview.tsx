@@ -52,6 +52,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
   .replace(/Geen overeenkomst gevonden\. Selecteer de bartender handmatig\./gi,'')
   .replace(/Voorgestelde match:.*?Bevestig de koppeling na controle van de PDF\./gi,'').trim();
  const crewName=members.find(m=>m.id===memberId)?.full_name||'Nog niet gekozen';
+ const sameSuggestedMember=Boolean(memberId)&&memberId===item.suggested_crew_member_id;
  const vendorName=suppliers.find(s=>s.id===supplierId)?.company_name||item.supplier_name||'Nog niet gekozen';
  const numericHours=projectNumbers.map(n=>projectLines[n]?.work_hours).filter(v=>v!==undefined&&v!=='');
  const knownHours=numericHours.length===projectNumbers.length&&projectNumbers.length>0;
@@ -86,7 +87,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     <div className="invoiceQuickProject">
      <span><strong>Project</strong> {projectNumbers.length?projectNumbers.map(n=>'#'+n).join(' · '):'Niet herkend'}</span>
      {partyType==='crew'&&<span><strong>Werkuren</strong> {totalWork===null?'Niet herkend':totalWork.toLocaleString('nl-NL')+' u'}</span>}
-     {partyType==='crew'&&<span className={'invoiceQuickMatch '+(item.match_strength==='strong'?'verified':'')}>{item.match_strength==='strong'?'Sterke match':item.match_strength==='possible'?'Mogelijke match':'Controleer koppeling'}</span>}
+     {partyType==='crew'&&<span className={'invoiceQuickMatch '+(sameSuggestedMember&&item.match_strength==='strong'?'verified':'')}>{sameSuggestedMember?(item.match_strength==='strong'?'Sterke match':item.match_strength==='possible'?'Mogelijke match':'Controleer koppeling'):'Handmatig gekozen'}</span>}
     </div>
     {conciseNote&&<p className="invoiceQuickNote" title={conciseNote}>{conciseNote}</p>}
     <div className="invoiceQuickControls">
