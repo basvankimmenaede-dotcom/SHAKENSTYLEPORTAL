@@ -596,10 +596,10 @@ test('Catering invoice: verify price from stuksprijs instead of gross amount',()
  assert.equal(parsed.lines[0].hourly_rate,30);
  assert.equal(parsed.lines[0].expenses_amount,28.83);
 });
-function crewRateCheck({invoiceRate=35,rates=[{crew_member_id:'freelancer',valid_from:'2026-01-01',hourly_rate_eur:35}],date='2026-11-26T14:00:00Z',otherInvoices=[]}={}){
+function crewRateCheck({invoiceRate=35,invoiceHours=7.25,rates=[{crew_member_id:'freelancer',valid_from:'2026-01-01',hourly_rate_eur:35}],date='2026-11-26T14:00:00Z',otherInvoices=[]}={}){
  return compareInvoiceToShiftReports({
   crewMemberId:'freelancer',projectNumbers:['11117'],
-  projectLines:[{project_number:'11117',work_hours:7.25,hourly_rate:invoiceRate,travel_hours:null,expenses_amount:null,source:'pdf_text',evidence:'verified'}],
+  projectLines:[{project_number:'11117',work_hours:invoiceHours,hourly_rate:invoiceRate,travel_hours:null,expenses_amount:null,source:'pdf_text',evidence:'verified'}],
   catalog:[{rentman_project_id:1001,project_number:'11117',project_name:'Demo'}],
   assignments:[{id:'a',crew_member_id:'freelancer',rentman_project_id:1001,starts_at:date,ends_at:'2026-11-27T00:00:00Z'}],
   reports:[{assignment_id:'a',work_started_at:'2026-11-26T14:00:00Z',work_ended_at:'2026-11-26T21:15:00Z',break_minutes:0,
@@ -726,5 +726,18 @@ test('An invoice awaiting correction is not counted as an active prior billing c
  }];
  const check=crewRateCheck({otherInvoices});
  assert.equal(check.projects[0].previousInvoiceClaims.length,0);
+ assert.equal(crewInvoiceHoursBlockReason(check),null);
+});
+
+
+test('Two partial invoices on the same project are compared cumulatively to submitted shift hours',()=>{
+ const otherInvoices=[{
+  id:'first-part',invoice_number:'PART-1',crew_member_id:'freelancer',status:'approved',
+  project_lines:[{project_number:'11117',work_hours:3,hourly_rate:35}]
+ }];
+ const check=crewRateCheck({invoiceHours:4.25,otherInvoices});
+ assert.equal(check.projects[0].invoicedHours,4.25);
+ assert.equal(check.projects[0].totalSubmittedHours,7.25);
+ assert.equal(check.projects[0].differenceHours,0);
  assert.equal(crewInvoiceHoursBlockReason(check),null);
 });
