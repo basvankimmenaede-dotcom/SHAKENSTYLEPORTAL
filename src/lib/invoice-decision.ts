@@ -1,4 +1,4 @@
-/** Office decisions on a received invoice. The second approver may veto a first approval. */
+/** Office decisions before final approval. Either assigned approver may retract or reject an unforwarded invoice. */
 export type InvoiceDecisionState={
  status:string; approved_first_by:string|null; approved_second_by:string|null;
  approval_policy_one:string|null; approval_policy_two:string|null;
@@ -14,6 +14,6 @@ export function canDeclineInvoice(
  if(!invoice.approved_first_by)return true;
  const first=invoice.approval_policy_one||configuredFirst;
  const second=invoice.approval_policy_two||configuredSecond;
- return Boolean(first&&second&&first!==second&&actorId!==invoice.approved_first_by
+ return Boolean(first&&second&&first!==second
   &&[first,second].includes(invoice.approved_first_by)&&[first,second].includes(actorId));
 }
