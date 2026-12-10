@@ -88,7 +88,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   const selectedNumbers:string[]=[...new Set<string>((numberInput as unknown[]).map(x=>String(x||'').trim()))];
   if(selectedNumbers.length>15||selectedNumbers.some(n=>!/^[0-9]{4,8}$/.test(n)))
    return NextResponse.json({error:'Controleer de projectnummers. Gebruik maximaal 15 echte Rentman-projectnummers.'},{status:400});
-  type ProjectLineInput={project_number?:unknown;work_hours?:unknown;travel_hours?:unknown;expenses_amount?:unknown};
+  type ProjectLineInput={project_number?:unknown;work_hours?:unknown;hourly_rate?:unknown;travel_hours?:unknown;expenses_amount?:unknown};
   const rawProjectLines=Array.isArray(body.projectLines)?body.projectLines as ProjectLineInput[]:[];
   if(rawProjectLines.length>15)return NextResponse.json({error:'Te veel projectregels.'},{status:400});
   const numeric=(value:unknown)=>{
@@ -98,10 +98,10 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   };
   const chosenLines=selectedNumbers.map(n=>{
    const line=rawProjectLines.find(x=>x.project_number===n);
-   const worked=numeric(line?.work_hours),travel=numeric(line?.travel_hours),expenses=numeric(line?.expenses_amount);
-   return {project_number:n,work_hours:worked,travel_hours:travel,expenses_amount:expenses,source:'manual',evidence:null};
+   const worked=numeric(line?.work_hours),rate=numeric(line?.hourly_rate),travel=numeric(line?.travel_hours),expenses=numeric(line?.expenses_amount);
+   return {project_number:n,work_hours:worked,hourly_rate:rate,travel_hours:travel,expenses_amount:expenses,source:'manual',evidence:null};
   });
-  if(chosenLines.some(line=>[line.work_hours,line.travel_hours,line.expenses_amount].some(v=>typeof v==='number'&&!Number.isFinite(v))))
+  if(chosenLines.some(line=>[line.work_hours,line.hourly_rate,line.travel_hours,line.expenses_amount].some(v=>typeof v==='number'&&!Number.isFinite(v)))||chosenLines.some(line=>line.hourly_rate!==null&&line.hourly_rate>999))
    return NextResponse.json({error:'Controleer de opgegeven projecturen en onkosten.'},{status:400});
   const [{data:extraction},{data:member},{data:supplier}]=await Promise.all([
    admin.from('invoice_pdf_extractions').select('id,message_id,storage_path,status,linked_invoice_id').eq('id',extractionId).eq('message_id',id).maybeSingle(),
