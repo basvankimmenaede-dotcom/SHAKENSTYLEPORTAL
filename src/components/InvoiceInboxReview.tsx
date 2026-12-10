@@ -46,12 +46,13 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
  const changeProjectLine=(number:string,key:'work_hours'|'travel_hours'|'expenses_amount',value:string)=>
   setProjectLines(previous=>({...previous,[number]:{...(previous[number]||{work_hours:'',travel_hours:'',expenses_amount:''}),[key]:value}}));
  const linked=item.status==='linked';
- const [editing,setEditing]=useState(!item.invoice_number||item.total_amount===null||(!item.suggested_crew_member_id&&!supplierSuggestion));
+ // Incoming PDF review stays compact; unmatched crew can be selected on demand.
+ const [editing,setEditing]=useState(false);
  const conciseNote=(item.extraction_notes||'')
   .replace(/SHAKENSTYLE PDF-herkenning; controleer de velden met het origineel\./gi,'')
   .replace(/Geen overeenkomst gevonden\. Selecteer de bartender handmatig\./gi,'')
   .replace(/Voorgestelde match:.*?Bevestig de koppeling na controle van de PDF\./gi,'').trim();
- const crewName=members.find(m=>m.id===memberId)?.full_name||'Nog niet gekozen';
+ const crewName=members.find(m=>m.id===memberId)?.full_name||'Nog niet gekoppeld';
  const sameSuggestedMember=Boolean(memberId)&&memberId===item.suggested_crew_member_id;
  const vendorName=suppliers.find(s=>s.id===supplierId)?.company_name||item.supplier_name||'Nog niet gekozen';
  const numericHours=projectNumbers.map(n=>projectLines[n]?.work_hours).filter(v=>v!==undefined&&v!=='');
@@ -82,18 +83,19 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
      <div><small>Factuurnummer</small><strong>{invoiceNumber||'Niet herkend'}</strong></div>
      <div><small>Factuurdatum</small><strong>{invoiceDate?new Date(invoiceDate+'T12:00:00').toLocaleDateString('nl-NL'):'Niet herkend'}</strong></div>
      <div><small>Factuurbedrag</small><strong>{totalAmount!==''&&Number.isFinite(Number(totalAmount))?Number(totalAmount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}):'Niet herkend'}</strong></div>
-     <div><small>{partyType==='crew'?'Bartender':'Leverancier'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong></div>
+     <div><small>{partyType==='crew'?'Bartender':'Leverancier'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong>
+      {partyType==='crew'&&!memberId&&item.supplier_name&&<small>Op PDF: {item.supplier_name}</small>}</div>
     </div>
     <div className="invoiceQuickProject">
      <span><strong>Project</strong> {projectNumbers.length?projectNumbers.map(n=>'#'+n).join(' · '):'Niet herkend'}</span>
      {partyType==='crew'&&<span><strong>Werkuren</strong> {totalWork===null?'Niet herkend':totalWork.toLocaleString('nl-NL')+' u'}</span>}
-     {partyType==='crew'&&<span className={'invoiceQuickMatch '+(sameSuggestedMember&&item.match_strength==='strong'?'verified':'')}>{sameSuggestedMember?(item.match_strength==='strong'?'Sterke match':item.match_strength==='possible'?'Mogelijke match':'Controleer koppeling'):'Handmatig gekozen'}</span>}
+     {partyType==='crew'&&<span className={'invoiceQuickMatch '+(sameSuggestedMember&&item.match_strength==='strong'?'verified':'')}>{sameSuggestedMember?(item.match_strength==='strong'?'Sterke match':item.match_strength==='possible'?'Mogelijke match':'Controleer koppeling'):(memberId?'Handmatig gekozen':'Nog te koppelen')}</span>}
     </div>
     {conciseNote&&<p className="invoiceQuickNote" title={conciseNote}>{conciseNote}</p>}
     <div className="invoiceQuickControls">
      <span>{linked?'Factuur gekoppeld':'Controleer de PDF en bevestig de koppeling.'}</span>
      {!linked&&canManage&&<button className="button secondary" type="button" aria-expanded={editing}
-      onClick={()=>setEditing(value=>!value)}>{editing?'Velden sluiten':'Gegevens aanpassen'}</button>}
+      onClick={()=>setEditing(value=>!value)}>{editing?'Velden sluiten':partyType==='crew'&&!memberId?'Bartender kiezen':'Gegevens aanpassen'}</button>}
     </div>
    </div>
    {editing&&!linked&&<div className="invoiceQuickEditor">
