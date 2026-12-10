@@ -8,7 +8,7 @@ create table if not exists public.crew_agreed_hourly_rates (
  valid_from date not null,
  hourly_rate_eur numeric(8,2) not null check (hourly_rate_eur > 0 and hourly_rate_eur <= 999),
  note text check (note is null or char_length(note) <= 300),
- created_by uuid,
+ created_by uuid references auth.users(id) on delete set null,
  created_at timestamptz not null default now(),
  unique(crew_member_id,valid_from)
 );
