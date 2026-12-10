@@ -584,3 +584,59 @@ test('Do not pick an office recipient whose name appears on a supplier invoice',
  },[office]);
  assert.equal(result.suggestedCrewMemberId,null);
 });
+
+
+test('The hourly rate from a dated 5:30 freelancer PDF row is retained',()=>{
+ const parsed=recognizeInvoiceProjects(durationInvoice,'Shelter.pdf',['11123']);
+ assert.equal(parsed.lines[0].work_hours,5.5);
+ assert.equal(parsed.lines[0].hourly_rate,27);
+});
+test('Catering invoice: verify price from stuksprijs instead of gross amount',()=>{
+ const parsed=recognizeInvoiceProjects(parkingInvoice,'services.pdf',['11117']);
+ assert.equal(parsed.lines[0].hourly_rate,30);
+ assert.equal(parsed.lines[0].expenses_amount,28.83);
+});
+function crewRateCheck({invoiceRate=35,rates=[{crew_member_id:'freelancer',valid_from:'2026-01-01',hourly_rate_eur:35}],date='2026-11-26T14:00:00Z'}={}){
+ return compareInvoiceToShiftReports({
+  crewMemberId:'freelancer',projectNumbers:['11117'],
+  projectLines:[{project_number:'11117',work_hours:7.25,hourly_rate:invoiceRate,travel_hours:null,expenses_amount:null,source:'pdf_text',evidence:'verified'}],
+  catalog:[{rentman_project_id:1001,project_number:'11117',project_name:'Demo'}],
+  assignments:[{id:'a',crew_member_id:'freelancer',rentman_project_id:1001,starts_at:date,ends_at:'2026-11-27T00:00:00Z'}],
+  reports:[{assignment_id:'a',work_started_at:'2026-11-26T14:00:00Z',work_ended_at:'2026-11-26T21:15:00Z',break_minutes:0,
+   travel_minutes:null,expenses_amount:null,status:'submitted'}],
+  billing:[],agreements:rates
+ });
+}
+test('An agreed rate matches the invoice and permits approval when hours match',()=>{
+ const result=crewRateCheck();
+ assert.equal(result.projects[0].agreedHourlyRate,35);
+ assert.equal(result.projects[0].invoicedHourlyRate,35);
+ assert.equal(result.projects[0].rateStatus,'match');
+ assert.equal(crewInvoiceHoursBlockReason(result),null);
+});
+test('An invoice with a higher hourly rate is blocked even when worked hours match',()=>{
+ const result=crewRateCheck({invoiceRate:40});
+ assert.equal(result.projects[0].rateStatus,'difference');
+ assert.equal(result.projects[0].hourlyRateDifference,5);
+ assert.match(crewInvoiceHoursBlockReason(result),/Afwijkend uurtarief/);
+});
+test('Crew invoices without agreed or readable hourly rate cannot be auto-approved',()=>{
+ assert.match(crewInvoiceHoursBlockReason(crewRateCheck({rates:[]})),/Geen afgesproken uurtarief/);
+ assert.match(crewInvoiceHoursBlockReason(crewRateCheck({invoiceRate:null})),/niet bevestigd/);
+});
+test('A later rate agreement never changes the historical expected rate',()=>{
+ const result=crewRateCheck({invoiceRate:35,rates:[
+  {crew_member_id:'freelancer',valid_from:'2026-01-01',hourly_rate_eur:35},
+  {crew_member_id:'freelancer',valid_from:'2026-12-01',hourly_rate_eur:40}
+ ]});
+ assert.equal(result.projects[0].agreedHourlyRate,35);
+ assert.equal(result.projects[0].rateStatus,'match');
+});
+test('Crew administration replaces the scattered portal status and rate navigation',()=>{
+ const sidebar=fs.readFileSync(path.join(__dirname,'../src/components/UnifiedSidebar.tsx'),'utf8');
+ const admin=fs.readFileSync(path.join(__dirname,'../src/components/CrewProfilesManager.tsx'),'utf8');
+ assert.match(sidebar,/label:'Crewadministratie'/);
+ assert.ok(!sidebar.includes("label:'Crew-loginstatus'"));
+ assert.match(admin,/Afgesproken uurtarief/);
+ assert.match(admin,/Portaaltoegang en inloggen/);
+});
