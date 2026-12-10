@@ -13,9 +13,13 @@ export type InvoiceProjectLine={
 export type ProjectReferenceResult={numbers:string[];lines:InvoiceProjectLine[];notes:string[]};
 const numberPattern=/^[0-9]{4,8}$/;
 const projectLabel=/\b(?:project(?:nummer|nr|no|number)?|project[\s-]*(?:nummer|nr|no|number)|opdracht(?:nummer|nr)?|job[\s-]*(?:number|no))\s*[#:.\-]?\s*(\d{4,8})\b/ig;
-const hoursPattern=/(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:uur|uren|hours?|hrs?)\b/ig;
+const hoursPattern=/(?<![\d:])(\d{1,3}:[0-5]\d|\d{1,3}(?:[.,]\d{1,2})?)\s*(?:uur|uren|hours?|hrs?)\b/ig;
 const travelPattern=/\b(?:reistijd|reisuren|travel(?:\s*time)?|travel\s*hours?)\s*(?::|=|-)?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(uur|uren|hours?|hrs?|min(?:uten|utes)?|m)\b/i;
-function asHours(token:string){const value=Number(token.replace(',','.'));return Number.isFinite(value)&&value>=0&&value<=500?value:null;}
+function asHours(token:string){
+ const time=token.match(/^(\d{1,3}):([0-5]\d)$/);
+ const value=time?Number(time[1])+Number(time[2])/60:Number(token.replace(',','.'));
+ return Number.isFinite(value)&&value>=0&&value<=500?Math.round(value*100)/100:null;
+}
 function round(value:number){return Math.round(value*100)/100;}
 function inText(text:string,number:string){
  const re=new RegExp('(^|[^0-9])'+number+'([^0-9]|$)','g');
@@ -23,6 +27,8 @@ function inText(text:string,number:string){
 }
 function lineHours(line:string,travel=false){
  if(!travel&&/\b(?:reistijd|reisuren|travel|tarief|uurtarief|rate|btw|vat)\b/i.test(line))return null;
+ // A finishing clock time (17:00-22:30 uur) is not a worked-hour claim.
+ if(!travel&&/\b\d{1,2}[:.]\d{2}\s*[-–—]\s*\d{1,2}[:.]\d{2}/.test(line))return null;
  let match:RegExpExecArray|null,hours:number|null=null;
  hoursPattern.lastIndex=0;
  while((match=hoursPattern.exec(line))){
@@ -34,7 +40,7 @@ function lineHours(line:string,travel=false){
 function findWorkHours(lines:string[],index:number,end:number){
  const block=lines.slice(index,Math.min(end,index+18));
  for(const row of block){
-  if(!/\b(?:totaal\s*uren|totaal\s*gewerkt|total\s*hours|gewerkte\s*uren|worked\s*hours)\b/i.test(row))continue;
+  if(!/\b(?:totaal\s*(?:aantal\s*)?uren|totaal\s*gewerkt|total\s*hours|gewerkte\s*uren|worked\s*hours)\b/i.test(row))continue;
   const found=lineHours(row);
   if(found!==null)return found;
  }
@@ -61,7 +67,7 @@ function findTravelHours(lines:string[],index:number,end:number){
  return count?round(hours):null;
 }
 function parseExpense(line:string):number|null{
- const match=line.match(/\b(?:onkosten|extra\s*kosten|expenses?|parking|parkeerkosten)\b[^\n]{0,65}?[€]\s*(\d[\d.,]*)/i);
+ const match=line.match(/\b(?:onkosten|extra\s*kosten|expenses?|parking|parkeren|parkeerkosten)\b[^\n]{0,65}?[€]\s*(\d[\d.,]*)/i);
  if(!match)return null;
  const raw=match[1];
  const last=Math.max(raw.lastIndexOf(','),raw.lastIndexOf('.'));
@@ -85,6 +91,43 @@ function euroNumber(token:string):number|null{
  const n=Number(normalized);
  return Number.isFinite(n)&&n>=0?n:null;
 }
+
+/** A dated timesheet PDF uses a duration cell such as "5:30" rather than "5,5 uur".
+ * Only attach rows to a uniquely verified and explicitly labelled project.
+ * Both the clock range and amount must corroborate the duration.
+ */
+function findDatedTimeSheetHourRows(lines:string[],verifiedProjects:string[]):InvoicedHourRow[]{
+ const header=lines.findIndex(row=>/\b(?:datum|date)\b/i.test(row)
+  &&/\b(?:tijd|time)\b/i.test(row)&&/\b(?:uren|hours?)\b/i.test(row)
+  &&/\b(?:uurtarief|hourly\s*rate|tarief)\b/i.test(row));
+ if(header<0||verifiedProjects.length!==1)return [];
+ const project=verifiedProjects[0];
+ const labelled=lines.slice(0,header+1).some(row=>
+  new RegExp('\\b(?:klusvermelding|project(?:nummer|nr)?|opdracht(?:nummer)?)\\s*[:#.-]?\\s*'+project+'\\b','i').test(row));
+ if(!labelled)return [];
+ const result:InvoicedHourRow[]=[];
+ const date=/^(?:\d{1,2}[-./]\d{1,2}[-./]20\d{2}|20\d{2}[-./]\d{1,2}[-./]\d{1,2})\s+/;
+ const startEnd=/^([01]?\d|2[0-3])[:.]([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s+/;
+ const pricedDuration=/^(\d{1,3}:[0-5]\d|\d{1,3}(?:[.,]\d{1,2})?)\s+€\s*(\d{1,5}(?:[.,]\d{1,2})?)\s+€\s*(\d{1,7}(?:[.,]\d{1,2})?)\b/i;
+ for(let i=header+1;i<Math.min(lines.length,header+25);i++){
+  if(/\b(?:subtotaal|totaal\s*te\s*betalen|totaalbedrag|grand\s*total)\b/i.test(lines[i]))break;
+  const row=lines[i];
+  const d=row.match(date);
+  if(!d)continue;
+  const span=row.slice(d[0].length).match(startEnd);
+  if(!span)continue;
+  const amounts=row.slice(d[0].length+span[0].length).match(pricedDuration);
+  if(!amounts)continue;
+  const qty=asHours(amounts[1]),rate=euroNumber(amounts[2]),total=euroNumber(amounts[3]);
+  if(qty===null||qty<=0||qty>24||rate===null||rate<=0||rate>1000||total===null)continue;
+  const start=Number(span[1])*60+Number(span[2]),end=Number(span[3])*60+Number(span[4]);
+  const elapsed=((end-start+1440)%1440)/60;
+  if(elapsed<=0||Math.abs(qty-elapsed)>0.05||Math.abs(qty*rate-total)>0.03)continue;
+  result.push({line:i,hours:qty,projectNumber:project,description:row.slice(0,180)});
+ }
+ return result;
+}
+
 /**
  * Recognize billed *hours*, not arbitrary item quantities: the table must contain an
  * explicit quantity, a unit price and a clock range confirming that quantity.
@@ -93,7 +136,7 @@ function euroNumber(token:string):number|null{
 function findInvoicedHourRows(lines:string[],confirmedProjects:string[]):InvoicedHourRow[]{
  const header=lines.findIndex((row,i)=>/\baantal\b/i.test(row)
   &&lines.slice(i,i+3).some(value=>/\b(?:beschrijving|omschrijving)\b/i.test(value)));
- if(header<0)return [];
+ if(header<0)return findDatedTimeSheetHourRows(lines,confirmedProjects);
  const total=lines.findIndex((row,i)=>i>header
   &&/\b(?:totaalbedrag|subtotal|subtotaal|grand\s*total|totaal\s*(?:incl|excl)|btw\s+hoog)\b/i.test(row));
  const end=total>header?total:Math.min(lines.length,header+150);

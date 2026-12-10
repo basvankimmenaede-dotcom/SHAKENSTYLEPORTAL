@@ -481,3 +481,106 @@ test('Partial reports do not produce a misleading hour difference',()=>{
  assert.equal(result.projects[0].travelDifferenceHours,null);
  assert.equal(result.projects[0].expensesDifference,null);
 });
+
+
+// The two anonymized layouts below mirror actual PDF structures without personal details.
+const durationInvoice=[
+ 'Factuur',
+ 'Factuurnummer: 2026-08-01',
+ 'Factuurdatum: 27-11-2026',
+ 'Van:',
+ 'Example Crew - Mavolm',
+ 'Voorbeeldstraat 32',
+ '2022 XE Haarlem',
+ 'KvK: 94986029',
+ 'Factuur aan:',
+ "Shake 'N Style B.V.",
+ 'Klusvermelding: 11123 | 27.11 | Brand | Shelter Anniversary',
+ 'Datum Tijd Uren Uurtarief Subtotaal',
+ '27-11-2026 17:00 - 22:30 5:30 € 27,00 € 148,50',
+ 'Totaal te betalen: € 148,50',
+ 'Totaal aantal uren: 5:30 uur (geen pauze)',
+ 'Vrijgesteld van btw door de Kleineondernemersregeling (KOR).'
+].join('\n');
+
+test('Timesheet-style freelancer invoice reads 5:30 as 5.5 hours, not 30',()=>{
+ const parsed=recognizeInvoiceProjects(durationInvoice,'Shelter.pdf',['11123']);
+ assert.equal(parsed.numbers.join(','),'11123');
+ assert.equal(parsed.lines[0].work_hours,5.5);
+ assert.equal(parsed.lines[0].expenses_amount,null);
+});
+test('Timesheet table alone establishes 5:30 when clock and pricing agree',()=>{
+ const withoutSummary=durationInvoice.replace('Totaal aantal uren: 5:30 uur (geen pauze)','');
+ const parsed=recognizeInvoiceProjects(withoutSummary,'Shelter.pdf',['11123']);
+ assert.equal(parsed.lines[0].work_hours,5.5);
+});
+test('Supplier below standalone Van: is recognized without using recipient',()=>{
+ const parsed=recognizeInvoiceText(durationInvoice,'Shelter.pdf');
+ assert.equal(parsed.supplier_name,'Example Crew - Mavolm');
+ assert.equal(parsed.invoice_number,'2026-08-01');
+ assert.equal(parsed.invoice_date,'2026-11-27');
+ assert.equal(parsed.total_amount,148.5);
+});
+test('Time ranges and malformed minute durations are not guessed as hours',()=>{
+ const malformed=durationInvoice.replaceAll('5:30','5:75');
+ const parsed=recognizeInvoiceProjects(malformed,'Shelter.pdf',['11123']);
+ assert.equal(parsed.lines[0].work_hours,null);
+ const clocksOnly='Klusvermelding: 11123\nTijd 17:00 - 22:30 uur\nTotaal € 148,50';
+ assert.equal(recognizeInvoiceProjects(clocksOnly,'test.pdf',['11123']).lines[0].work_hours,null);
+});
+test('Normal decimal 7.25 hours and 30 uur remain valid',()=>{
+ const regular=recognizeInvoiceProjects('Projectnummer: 11123\nTotaal aantal uren: 30 uur',
+  'test.pdf',['11123']);
+ assert.equal(regular.lines[0].work_hours,30);
+});
+const parkingInvoice=[
+ 'Example Bar Services',
+ 'Voorbeeldlaan 25',
+ '2041 BS Zandvoort',
+ 'KvK-nummer: 12345678',
+ 'Factuurdatum: 23/11/2026',
+ 'Factuur: 2026110019',
+ 'Aantal Beschrijving Bedrag excl. btw Bedrag incl. btw',
+ '7.25 11117 | 26.11 | Catering | Venue 17.15-00.30 € 217,50 € 263,18',
+ 'Stuksprijs: € 30,00',
+ '1 Parkeren € 28,83 € 34,88',
+ 'Totaalbedrag excl. btw € 246,33',
+ 'Btw hoog (21.0%) € 51,73',
+ 'Totaalbedrag incl. btw € 298,06'
+].join('\n');
+test('Parking cost is the first excl-VAT amount, never the VAT-inclusive amount',()=>{
+ const parsed=recognizeInvoiceProjects(parkingInvoice,'services.pdf',['11117']);
+ assert.equal(parsed.lines[0].work_hours,7.25);
+ assert.equal(parsed.lines[0].expenses_amount,28.83);
+ assert.equal(parsed.lines[0].travel_hours,null);
+ const summary=recognizeInvoiceText(parkingInvoice,'services.pdf');
+ assert.equal(summary.total_amount,298.06);
+});
+test('Parking quantities do not get counted as hours',()=>{
+ const parsed=recognizeInvoiceProjects(parkingInvoice,'services.pdf',['11117']);
+ assert.equal(parsed.lines[0].work_hours,7.25);
+});
+
+test('Suggest a previously unknown freelancer by full name at start of supplier name',()=>{
+ const crew=[
+  {id:'mihail',full_name:'Mihail Ovedenski',company_name:null,company_alias:null,
+   invoice_email:null,email:null,rentman_email:null,login_email_override:null},
+  {id:'office',full_name:'Michael Goossens',company_name:null,company_alias:null,
+   invoice_email:null,email:null,rentman_email:null,login_email_override:null}
+ ];
+ const result=findCrewInvoiceMatch({
+  supplierName:'Mihail Ovedenski - Mavolm',supplierEmail:null,detectedEmails:[],
+  documentText:'Van:\nMihail Ovedenski - Mavolm\nFactuur aan:\nShake N Style\nT.a.v. Michael Goossens'
+ },crew);
+ assert.equal(result.suggestedCrewMemberId,'mihail');
+ assert.equal(result.strength,'possible');
+});
+test('Do not pick an office recipient whose name appears on a supplier invoice',()=>{
+ const office={id:'office',full_name:'Michael Goossens',company_name:null,company_alias:null,
+  invoice_email:null,email:null,rentman_email:null,login_email_override:null};
+ const result=findCrewInvoiceMatch({
+  supplierName:'Other Company B.V.',supplierEmail:null,detectedEmails:[],
+  documentText:'Other Company\nFactuur aan:\nShake N Style\nT.a.v. Michael Goossens'
+ },[office]);
+ assert.equal(result.suggestedCrewMemberId,null);
+});
