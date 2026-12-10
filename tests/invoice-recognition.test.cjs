@@ -560,3 +560,27 @@ test('Parking quantities do not get counted as hours',()=>{
  const parsed=recognizeInvoiceProjects(parkingInvoice,'services.pdf',['11117']);
  assert.equal(parsed.lines[0].work_hours,7.25);
 });
+
+test('Suggest a previously unknown freelancer by full name at start of supplier name',()=>{
+ const crew=[
+  {id:'mihail',full_name:'Mihail Ovedenski',company_name:null,company_alias:null,
+   invoice_email:null,email:null,rentman_email:null,login_email_override:null},
+  {id:'office',full_name:'Michael Goossens',company_name:null,company_alias:null,
+   invoice_email:null,email:null,rentman_email:null,login_email_override:null}
+ ];
+ const result=findCrewInvoiceMatch({
+  supplierName:'Mihail Ovedenski - Mavolm',supplierEmail:null,detectedEmails:[],
+  documentText:'Van:\nMihail Ovedenski - Mavolm\nFactuur aan:\nShake N Style\nT.a.v. Michael Goossens'
+ },crew);
+ assert.equal(result.suggestedCrewMemberId,'mihail');
+ assert.equal(result.strength,'possible');
+});
+test('Do not pick an office recipient whose name appears on a supplier invoice',()=>{
+ const office={id:'office',full_name:'Michael Goossens',company_name:null,company_alias:null,
+  invoice_email:null,email:null,rentman_email:null,login_email_override:null};
+ const result=findCrewInvoiceMatch({
+  supplierName:'Other Company B.V.',supplierEmail:null,detectedEmails:[],
+  documentText:'Other Company\nFactuur aan:\nShake N Style\nT.a.v. Michael Goossens'
+ },[office]);
+ assert.equal(result.suggestedCrewMemberId,null);
+});
