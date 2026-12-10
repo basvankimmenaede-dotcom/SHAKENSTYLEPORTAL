@@ -127,7 +127,18 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    .eq('invoice_number',invoiceNumber).limit(1).maybeSingle();
   const {data:duplicate,error:duplicateError}=await duplicateQuery;
   if(duplicateError)return NextResponse.json({error:'De controle op dubbele facturen is niet beschikbaar.'},{status:503});
-  if(duplicate)return NextResponse.json({error:'Deze afzender heeft factuurnummer '+invoiceNumber+' al gebruikt ('+duplicate.status+'). Open de bestaande factuur in het overzicht.'},{status:409});
+  if(duplicate){
+   const view=['approved','rejected'].includes(duplicate.status)?'archive':'open';
+   const existingInvoiceUrl='/planning/crew-invoices?view='+view+'&q='+
+    encodeURIComponent(duplicate.invoice_number)+'&invoice='+encodeURIComponent(duplicate.id)+
+    '#invoice-'+duplicate.id;
+   return NextResponse.json({
+    error:'Factuur '+duplicate.invoice_number+' bestaat al voor deze afzender ('+
+      (duplicate.status==='approved'?'goedgekeurd':duplicate.status==='rejected'?'afgekeurd':'in behandeling')+
+      '). Open de bestaande factuur via de link hieronder.',
+    existingInvoiceUrl
+   },{status:409});
+  }
   const {data:invoice,error:insertError}=await admin.from('crew_invoices').insert({
    crew_member_id:partyType==='crew'?memberId:null,
    supplier_id:partyType==='supplier'?supplierId:null,
