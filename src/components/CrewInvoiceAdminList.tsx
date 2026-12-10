@@ -93,8 +93,11 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const review=comparisons[inv.id]||{status:'unverified' as const,projects:[]};
    const shiftHoursBlock=supplierInvoice?null:crewInvoiceHoursBlockReason(review);
    const canEdit=canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
-   const needsAttention=!supplierInvoice&&['difference','missing_report'].includes(review.status);
-   const comparisonLabel=supplierInvoice?'Leverancier':review.status==='difference'?'Afwijking':review.status==='missing_report'?'Rapport ontbreekt':review.status==='match'?'Uren kloppen':'Controle nodig';
+   const rateNeedsAttention=review.projects.some(p=>p.rateStatus&&p.rateStatus!=='match'&&p.rateStatus!=='not_checked');
+   const needsAttention=!supplierInvoice&&(['difference','missing_report'].includes(review.status)||rateNeedsAttention);
+   const comparisonLabel=supplierInvoice?'Leverancier':review.status==='difference'?'Afwijking':
+    review.status==='missing_report'?'Rapport ontbreekt':rateNeedsAttention?'Tarief controleren':
+    review.status==='match'?'Uren & tarief kloppen':'Controle nodig';
    const expandedNow=expanded===inv.id;
    return <section key={inv.id} className="card invoiceApprovalCard invoiceApprovalCompact">
     <button className="invoiceCompactToggle" type="button" aria-expanded={expandedNow}
