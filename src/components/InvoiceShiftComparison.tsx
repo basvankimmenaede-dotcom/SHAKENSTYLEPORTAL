@@ -40,7 +40,7 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
      </div>
      <div className="invoiceCompareCompactValue"><small>Factuur</small><strong>{item.invoicedHours===null?'—':hours(item.invoicedHours)}</strong></div>
      <div className="invoiceCompareCompactValue"><small>Rapport</small><strong>{item.submittedShifts?hours(item.reportedHours):'—'}</strong></div>
-     <div className="invoiceCompareCompactValue"><small>Verschil</small>
+     <div className="invoiceCompareCompactValue"><small>{item.previousInvoiceClaims?.length?'Verschil (totaal)':'Verschil'}</small>
       <strong className={difference!==null&&Math.abs(difference)>0.05?'difference':''}>{difference===null?'—':(difference>0?'+':'')+hours(difference)}</strong>
      </div>
      <div className="invoiceCompareCompactStatus">
