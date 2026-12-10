@@ -640,3 +640,44 @@ test('Crew administration replaces the scattered portal status and rate navigati
  assert.match(admin,/Afgesproken uurtarief/);
  assert.match(admin,/Portaaltoegang en inloggen/);
 });
+
+
+test('Multi-line Van Andel style invoice reads €30/hour excl. btw for each project',()=>{
+ const source=[
+  'Factuur: 2026110014',
+  'Aantal Beschrijving Bedrag excl. btw Bedrag incl. btw',
+  '4 11071 | 29.10 | Cocktail Catering | Tuschinski 16.00-20.00',
+  'Stuksprijs: € 30,00',
+  '€ 120,00 € 145,20',
+  '21% Btw',
+  '4.75 Tobacco theater 18.45-23.30',
+  'Stuksprijs: € 30,00',
+  '€ 142,50 € 172,43',
+  '21% Btw',
+  '10.25 11060 | 07.11 | Catering | Party 16.30-02.45',
+  'Stuksprijs: € 30,00',
+  '€ 307,50 € 372,08',
+  '21% Btw',
+  'Totaalbedrag excl. btw € 570,00',
+  'Btw hoog (21.0%) € 119,71',
+  'Totaalbedrag incl. btw € 689,71'
+ ].join('\n');
+ const result=recognizeInvoiceProjects(source,'invoice.pdf',['11071','11060']);
+ assert.equal(result.lines.find(x=>x.project_number==='11071').hourly_rate,30);
+ assert.equal(result.lines.find(x=>x.project_number==='11060').hourly_rate,30);
+ assert.equal(result.lines.find(x=>x.project_number==='11071').work_hours,4);
+ assert.equal(result.lines.find(x=>x.project_number==='11060').work_hours,10.25);
+ assert.match(result.notes.join(' '),/4,75 uur.*Tobacco/);
+});
+test('Reject incorrect stuksprijs x quantity, and never take VAT-inclusive amount as hourly price',()=>{
+ const source=[
+ 'Aantal Beschrijving Bedrag excl. btw Bedrag incl. btw',
+ '4 11071 | Catering | Tuschinski 16.00-20.00',
+ 'Stuksprijs: € 30,00',
+ '€ 135,00 € 163,35',
+ 'Totaalbedrag excl. btw € 135,00'
+ ].join('\n');
+ const parsed=recognizeInvoiceProjects(source,'invoice.pdf',['11071']);
+ assert.equal(parsed.lines[0].work_hours,4);
+ assert.equal(parsed.lines[0].hourly_rate,null);
+});
