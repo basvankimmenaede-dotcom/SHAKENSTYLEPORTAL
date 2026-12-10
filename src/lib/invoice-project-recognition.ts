@@ -157,9 +157,14 @@ function findInvoicedHourRows(lines:string[],confirmedProjects:string[]):Invoice
   const clockHours=((finish-start+1440)%1440)/60;
   if(Math.abs(clockHours-hours)>0.05)continue;
   const ref=description.match(/^\s*(?:project(?:nummer)?\s*[:#-]?\s*)?(\d{4,8})(?=\s*(?:[|:;\-]|$))/i)?.[1];
-  const priceLine=lines.slice(i+1,Math.min(i+4,end)).find(value=>unitPricePattern.test(value));
+  const following=lines.slice(i+1,Math.min(i+6,end));
+  const priceLine=following.find(value=>unitPricePattern.test(value));
   const priceToken=priceLine?.match(/€\s*(\d[\d.,]*)/)?.[1];
-  const lineTotalToken=lines[i].match(/€\s*(\d[\d.,]*)/)?.[1];
+  // In Dutch PDF exports, "Stuksprijs: € 30,00" and
+  // "€ 120,00  € 145,20" are separate text lines.
+  // The FIRST total is excl. BTW; the second total includes BTW.
+  const totalsLine=following.find(value=>/^€\s*\d[\d.,]*(?:\s+€\s*\d[\d.,]*)?$/.test(value));
+  const lineTotalToken=(lines[i].match(/€\s*(\d[\d.,]*)/)||totalsLine?.match(/€\s*(\d[\d.,]*)/))?.[1];
   const candidateRate=priceToken?euroNumber(priceToken):null;
   const lineTotal=lineTotalToken?euroNumber(lineTotalToken):null;
   const rate=candidateRate!==null&&lineTotal!==null&&Math.abs(hours*candidateRate-lineTotal)<=0.03?candidateRate:null;
