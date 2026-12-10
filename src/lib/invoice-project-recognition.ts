@@ -5,6 +5,7 @@
 export type InvoiceProjectLine={
  project_number:string;
  work_hours:number|null;
+ hourly_rate?:number|null; // invoiced freelancer rate excl. VAT, only if line arithmetic is verified
  travel_hours:number|null;
  expenses_amount:number|null;
  source:'pdf_text'|'manual';
@@ -77,7 +78,7 @@ function parseExpense(line:string):number|null{
  return Number.isFinite(value)&&value>=0&&value<100000?round(value):null;
 }
 
-type InvoicedHourRow={line:number;hours:number;projectNumber:string|null;description:string};
+type InvoicedHourRow={line:number;hours:number;rate:number|null;projectNumber:string|null;description:string};
 const quantityPattern=/^(\d{1,3}(?:[.,]\d{1,2})?)\s+(.+)$/;
 const unitPricePattern=/\b(?:stuksprijs|unit\s*price|prijs\s*per\s*(?:uur|stuk)|uurtarief)\b/i;
 const timeRangePattern=/(?:^|[^\d])([01]?\d|2[0-3])[.:]([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3])[.:]([0-5]\d)(?!\d)/;
@@ -123,7 +124,7 @@ function findDatedTimeSheetHourRows(lines:string[],verifiedProjects:string[]):In
   const start=Number(span[1])*60+Number(span[2]),end=Number(span[3])*60+Number(span[4]);
   const elapsed=((end-start+1440)%1440)/60;
   if(elapsed<=0||Math.abs(qty-elapsed)>0.05||Math.abs(qty*rate-total)>0.03)continue;
-  result.push({line:i,hours:qty,projectNumber:project,description:row.slice(0,180)});
+  result.push({line:i,hours:qty,rate,projectNumber:project,description:row.slice(0,180)});
  }
  return result;
 }
@@ -156,7 +157,13 @@ function findInvoicedHourRows(lines:string[],confirmedProjects:string[]):Invoice
   const clockHours=((finish-start+1440)%1440)/60;
   if(Math.abs(clockHours-hours)>0.05)continue;
   const ref=description.match(/^\s*(?:project(?:nummer)?\s*[:#-]?\s*)?(\d{4,8})(?=\s*(?:[|:;\-]|$))/i)?.[1];
-  found.push({line:i,hours,projectNumber:ref&&verified.has(ref)?ref:null,description:description.slice(0,180)});
+  const priceLine=lines.slice(i+1,Math.min(i+4,end)).find(value=>unitPricePattern.test(value));
+  const priceToken=priceLine?.match(/€\s*(\d[\d.,]*)/)?.[1];
+  const lineTotalToken=lines[i].match(/€\s*(\d[\d.,]*)/)?.[1];
+  const candidateRate=priceToken?euroNumber(priceToken):null;
+  const lineTotal=lineTotalToken?euroNumber(lineTotalToken):null;
+  const rate=candidateRate!==null&&lineTotal!==null&&Math.abs(hours*candidateRate-lineTotal)<=0.03?candidateRate:null;
+  found.push({line:i,hours,rate,projectNumber:ref&&verified.has(ref)?ref:null,description:description.slice(0,180)});
  }
  // In some PDF table layouts, the description and clock range occupy separate
  // lines and the hourly quantity/price/total is placed *after* them.
@@ -179,7 +186,7 @@ function findInvoicedHourRows(lines:string[],confirmedProjects:string[]):Invoice
   const explicit=context.match(/\b(?:project(?:nummer)?|opdracht(?:nummer)?)\s*[:#-]?\s*(\d{4,8})\b/i)?.[1];
   const linked=explicit&&verified.has(explicit)?explicit:verified.size===1?[...verified][0]:null;
   found.push({
-   line:i,hours:qty,projectNumber:linked,
+   line:i,hours:qty,rate,projectNumber:linked,
    description:nearby.join(' ').slice(0,180)
   });
  }
@@ -198,7 +205,7 @@ function findInvoicedHourRows(lines:string[],confirmedProjects:string[]):Invoice
   if(!/\b(?:bartend\w*|cocktail\w*|catering|bar\s*service|horeca|dienst\w*|service\w*|gewerkt)\b/i.test(description))continue;
   const ref=description.match(/^(?:project(?:nummer)?\s*[:#-]?\s*)?(\d{4,8})(?=\s*(?:[|:;\-]|$))/i)?.[1];
   if(!ref||!verified.has(ref))continue;
-  found.push({line:i,hours:qty,projectNumber:ref,description:description.slice(0,180)});
+  found.push({line:i,hours:qty,rate,projectNumber:ref,description:description.slice(0,180)});
  }
  return found;
 }
@@ -231,7 +238,7 @@ export function recognizeInvoiceProjects(text:string,filename:string,knownNumber
   // Only the explicitly labelled project block can be trusted for quantitative claims.
   // For filename-only matches, hour totals remain unknown rather than guessed.
   const row=index>=0?index:occurrences.find(i=>i<110)??-1;
-  let work_hours:number|null=null,travel_hours:number|null=null,expenses_amount:number|null=null,evidence:string|null=null;
+  let work_hours:number|null=null,hourly_rate:number|null=null,travel_hours:number|null=null,expenses_amount:number|null=null,evidence:string|null=null;
   if(row>=0){
    const next=sorted.flatMap(other=>other===n?[]:
     lines.flatMap((line,i)=>i>row&&inText(line,other)?[i]:[])).sort((a,b)=>a-b)[0];
@@ -250,9 +257,12 @@ export function recognizeInvoiceProjects(text:string,filename:string,knownNumber
   const billedForProject=billedRows.filter(item=>item.projectNumber===n);
   if(billedForProject.length){
    work_hours=round(billedForProject.reduce((sum,item)=>sum+item.hours,0));
+   const rates=billedForProject.map(item=>item.rate);
+   if(rates.every((value):value is number=>value!==null)
+      &&rates.every(value=>Math.abs(value!-rates[0]!)<=0.01))hourly_rate=rates[0];
    evidence=billedForProject.map(item=>item.description).join('; ').slice(0,160);
   }
-  linesOut.push({project_number:n,work_hours,travel_hours,expenses_amount,source:'pdf_text',evidence});
+  linesOut.push({project_number:n,work_hours,hourly_rate,travel_hours,expenses_amount,source:'pdf_text',evidence});
  }
  const unassigned=billedRows.filter(item=>item.projectNumber===null);
  // A one-piece service item ("1x") and a time window do not establish paid hours:
