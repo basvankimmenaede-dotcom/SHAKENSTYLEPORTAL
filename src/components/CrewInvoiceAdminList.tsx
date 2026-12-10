@@ -17,11 +17,11 @@ type Invoice={
  forwarded_at:string|null;forward_attempted_at:string|null;forward_error:string|null;
 };
 type Approver={id:string;full_name:string};
-export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,approvers,configuredOne,configuredTwo,configuredForwardTo,comparisons}:{
+export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,approvers,configuredOne,configuredTwo,configuredForwardTo,comparisons,highlightedInvoiceId}:{
  invoices:Invoice[];canManage:boolean;currentUserId:string;approvers:Approver[];
- configuredOne:string;configuredTwo:string;configuredForwardTo:string;comparisons:Record<string,InvoiceCheck>;
+ configuredOne:string;configuredTwo:string;configuredForwardTo:string;comparisons:Record<string,InvoiceCheck>;highlightedInvoiceId?:string|null;
 }){
- const [expanded,setExpanded]=useState<string|null>(null);
+ const [expanded,setExpanded]=useState<string|null>(highlightedInvoiceId&&invoices.some(i=>i.id===highlightedInvoiceId)?highlightedInvoiceId:null);
  const [selected,setSelected]=useState<string|null>(null);
  const [decision,setDecision]=useState<'reject'|'correct'>('correct');
  const [reason,setReason]=useState('');
@@ -99,7 +99,8 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     review.status==='missing_report'?'Rapport ontbreekt':rateNeedsAttention?'Tarief controleren':
     review.status==='match'?'Uren & tarief kloppen':'Controle nodig';
    const expandedNow=expanded===inv.id;
-   return <section key={inv.id} className="card invoiceApprovalCard invoiceApprovalCompact">
+   return <section key={inv.id} id={'invoice-'+inv.id}
+        className={'card invoiceApprovalCard invoiceApprovalCompact '+(highlightedInvoiceId===inv.id?'invoiceFocused':'')}>
     <button className="invoiceCompactToggle" type="button" aria-expanded={expandedNow}
      aria-controls={expandedNow?'invoice-details-'+inv.id:undefined} onClick={()=>toggleInvoice(inv.id)}>
      <span className="invoiceCompactIdentity"><strong>{inv.name}</strong>
