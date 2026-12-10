@@ -55,11 +55,20 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
       </details>}
      </div>
     </div>
+    {item.rateStatus&&item.rateStatus!=='not_checked'&&<div className={'invoiceRateComparison '+(item.rateStatus==='difference'?'difference':item.rateStatus==='match'?'match':'pending')}>
+     <span><strong>Uurtarief factuur</strong> {item.invoicedHourlyRate===null?'Niet herkend':euro(item.invoicedHourlyRate||0)}</span>
+     <span><strong>Afspraak</strong> {item.agreedHourlyRate===null?'Niet ingesteld':euro(item.agreedHourlyRate||0)}</span>
+     <span>{item.rateStatus==='match'?'Tarief klopt':
+      item.rateStatus==='difference'?'Tarief wijkt af':
+      item.rateStatus==='not_registered'?'Tarief ontbreekt in crewadministratie':
+      item.rateStatus==='variable'?'Meerdere tarieven op deze dienst':
+      'Controleer het tarief op de PDF'}</span>
+    </div>}
    </div>;
   })}
   <details className="invoiceCompareMethod">
    <summary>Over deze controle</summary>
-   <p>Alleen ingediende shiftrapporten worden vergeleken. Geplande uren zijn uitsluitend informatief. Uurtarieven en het totale factuurbedrag worden nog niet automatisch gecontroleerd.</p>
+   <p>Alleen ingediende shiftrapporten worden vergeleken. Geplande uren zijn uitsluitend informatief. Uurtarieven worden gecontroleerd tegen de afspraak op de werkdatum. Het volledige factuurtotaal wordt nog niet automatisch gecontroleerd.</p>
   </details>
  </div>;
 }
