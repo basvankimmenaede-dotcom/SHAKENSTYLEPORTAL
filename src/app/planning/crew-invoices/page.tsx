@@ -140,7 +140,8 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   const check=comparisons[inv.id];
   return Boolean(check&&['difference','missing_report'].includes(check.status))
    ||Boolean(check?.projects.some(project=>project.rateStatus
-    &&project.rateStatus!=='match'&&project.rateStatus!=='not_checked'));
+    &&project.rateStatus!=='match'&&project.rateStatus!=='not_checked'))
+   ||Boolean(check?.projects.some(project=>Boolean(project.previousInvoiceClaims?.length)));
  }) :allMapped;
  const filteredInvoices=view==='differences'?visibleInvoices.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE):visibleInvoices;
  // Check every incoming PDF against registered invoices, INCLUDING the archive.
@@ -166,7 +167,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   const existing=exact||duplicateCandidates[0];
   const existingInvoice=existing?{
    id:existing.id,invoice_number:existing.invoice_number,status:existing.status,
-   invoice_date:existing.invoice_date,total_amount:Number(existing.total_amount),
+   invoice_date:existing.invoice_date,total_amount:existing.total_amount===null?null:Number(existing.total_amount),
    name:existing.supplier_id?supplierNames.get(existing.supplier_id)||'Leverancier':
     names.get(existing.crew_member_id||'')||'Bartender',
    project_numbers:existing.project_numbers||[],exact_match:Boolean(exact)
