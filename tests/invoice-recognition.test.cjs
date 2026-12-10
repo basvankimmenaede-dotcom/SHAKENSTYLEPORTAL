@@ -596,7 +596,7 @@ test('Catering invoice: verify price from stuksprijs instead of gross amount',()
  assert.equal(parsed.lines[0].hourly_rate,30);
  assert.equal(parsed.lines[0].expenses_amount,28.83);
 });
-function crewRateCheck({invoiceRate=35,rates=[{crew_member_id:'freelancer',valid_from:'2026-01-01',hourly_rate_eur:35}],date='2026-11-26T14:00:00Z'}={}){
+function crewRateCheck({invoiceRate=35,rates=[{crew_member_id:'freelancer',valid_from:'2026-01-01',hourly_rate_eur:35}],date='2026-11-26T14:00:00Z',otherInvoices=[]}={}){
  return compareInvoiceToShiftReports({
   crewMemberId:'freelancer',projectNumbers:['11117'],
   projectLines:[{project_number:'11117',work_hours:7.25,hourly_rate:invoiceRate,travel_hours:null,expenses_amount:null,source:'pdf_text',evidence:'verified'}],
@@ -604,7 +604,7 @@ function crewRateCheck({invoiceRate=35,rates=[{crew_member_id:'freelancer',valid
   assignments:[{id:'a',crew_member_id:'freelancer',rentman_project_id:1001,starts_at:date,ends_at:'2026-11-27T00:00:00Z'}],
   reports:[{assignment_id:'a',work_started_at:'2026-11-26T14:00:00Z',work_ended_at:'2026-11-26T21:15:00Z',break_minutes:0,
    travel_minutes:null,expenses_amount:null,status:'submitted'}],
-  billing:[],agreements:rates
+  billing:[],agreements:rates,currentInvoiceId:'current',otherInvoices
  });
 }
 test('An agreed rate matches the invoice and permits approval when hours match',()=>{
@@ -680,4 +680,41 @@ test('Reject incorrect stuksprijs x quantity, and never take VAT-inclusive amoun
  const parsed=recognizeInvoiceProjects(source,'invoice.pdf',['11071']);
  assert.equal(parsed.lines[0].work_hours,4);
  assert.equal(parsed.lines[0].hourly_rate,null);
+});
+
+
+test('Already invoiced hours: same bartender, same project, same shift triggers overbilling warning',()=>{
+ const otherInvoices=[{
+  id:'previous',invoice_number:'2026110014',crew_member_id:'freelancer',status:'approved',
+  project_lines:[{project_number:'11117',work_hours:7.25,hourly_rate:35,travel_hours:null,expenses_amount:null}]
+ }];
+ const check=crewRateCheck({otherInvoices});
+ assert.equal(check.projects[0].previousInvoiceClaims.length,1);
+ assert.equal(check.projects[0].cumulativeOverbilledHours,7.25);
+ assert.match(crewInvoiceHoursBlockReason(check),/al eerder gefactureerd/);
+});
+test('Different bartender on the same project is NOT considered an invoice duplicate',()=>{
+ const otherInvoices=[{
+  id:'other-crew-invoice',invoice_number:'OTHER-1',crew_member_id:'someone-else',status:'approved',
+  project_lines:[{project_number:'11117',work_hours:7.25,hourly_rate:35}]
+ }];
+ const check=crewRateCheck({otherInvoices});
+ assert.equal(check.projects[0].previousInvoiceClaims.length,0);
+ assert.equal(crewInvoiceHoursBlockReason(check),null);
+});
+test('Rejected prior invoice does not produce false double-billed hours',()=>{
+ const otherInvoices=[{
+  id:'rejected',invoice_number:'REJECTED-1',crew_member_id:'freelancer',status:'rejected',
+  project_lines:[{project_number:'11117',work_hours:7.25,hourly_rate:35}]
+ }];
+ const check=crewRateCheck({otherInvoices});
+ assert.equal(check.projects[0].previousInvoiceClaims.length,0);
+});
+test('UI has direct archive link and explicit rejection reason guidance',()=>{
+ const admin=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ const inbox=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
+ assert.match(admin,/Vul minimaal 8 tekens in/);
+ assert.ok(!admin.includes("window.confirm('Factuur afkeuren"));
+ assert.match(inbox,/Bestaande factuur bekijken/);
+ assert.match(inbox,/Als duplicaat archiveren/);
 });
