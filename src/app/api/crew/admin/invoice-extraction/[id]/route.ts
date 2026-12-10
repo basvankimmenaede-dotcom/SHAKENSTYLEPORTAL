@@ -167,16 +167,22 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    'Leveranciersfactuur gekoppeld. De controle en dubbele goedkeuring verschijnen in het overzicht.'});
  }
  if(action==='archive'||action==='restore'){
-   const {data:message}=await admin.from('invoice_inbox_messages').select('id,archived_at')
+   const {data:message,error:loadError}=await admin.from('invoice_inbox_messages').select('id,archived_at')
     .eq('id',id).maybeSingle();
+   if(loadError)return NextResponse.json({error:'E-mail kon niet worden opgehaald.'},{status:500});
    if(!message)return NextResponse.json({error:'E-mail niet gevonden.'},{status:404});
    if(action==='archive'){
     const reason=typeof body.reason==='string'?body.reason.trim():'';
     if(reason.length<5||reason.length>250)return NextResponse.json({error:'Geef een korte archiefreden op.'},{status:400});
-    const {error}=await admin.from('invoice_inbox_messages').update({
+    if(message.archived_at)return NextResponse.json({error:'Deze e-mail staat al in het archief. Vernieuw het overzicht.'},{status:409});
+    const {data:updated,error}=await admin.from('invoice_inbox_messages').update({
      archived_at:new Date().toISOString(),archive_reason:reason
-    }).eq('id',id);
-    if(error)return NextResponse.json({error:'Archiveren is mislukt.'},{status:500});
+    }).eq('id',id).is('archived_at',null).select('id').maybeSingle();
+    if(error){
+     console.error('Invoice email archive update failed',error.message);
+     return NextResponse.json({error:'Archiveren is mislukt. Probeer opnieuw.'},{status:500});
+    }
+    if(!updated)return NextResponse.json({error:'Deze e-mail is ondertussen gewijzigd. Vernieuw het overzicht.'},{status:409});
     return NextResponse.json({ok:true,message:'E-mail naar het archief verplaatst. PDF blijft bewaard.'});
    }
    const {error}=await admin.from('invoice_inbox_messages')

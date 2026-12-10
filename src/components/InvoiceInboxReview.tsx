@@ -199,6 +199,9 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
  const [duplicateLink,setDuplicateLink]=useState<string|null>(null);
+ const [archiveTarget,setArchiveTarget]=useState<string|null>(null);
+ const [archiveReason,setArchiveReason]=useState('');
+ const [errorEmailId,setErrorEmailId]=useState<string|null>(null);
  useEffect(()=>{
   if(!notice)return;
   const timer=window.setTimeout(()=>setNotice(''),5000);
@@ -210,7 +213,8 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
  const router=useRouter();
  async function run(id:string,payload:Record<string,unknown>){
   if(busy)return;
-  setBusy(id);setError('');setNotice('');setDuplicateLink(null);
+  const sourceEmailId=extractions.find(x=>x.id===id)?.message_id||id;
+  setBusy(id);setError('');setErrorEmailId(null);setNotice('');setDuplicateLink(null);
   try{
    const endpoint=payload.action==='classify'||payload.action==='reopen'?
     '/api/crew/admin/invoice-attachments/':'/api/crew/admin/invoice-extraction/';
@@ -224,8 +228,12 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
      setDuplicateLink(data.existingInvoiceUrl);
     throw new Error(data.error||'Verwerken is mislukt.');
    }
+   if(payload.action==='archive'){setArchiveTarget(null);setArchiveReason('');}
    setNotice(data.message||'Verwerkt.');router.refresh();
-  }catch(e){setError(e instanceof Error?e.message:'Verwerking mislukt.');}
+  }catch(e){
+   setErrorEmailId(sourceEmailId);
+   setError(e instanceof Error?e.message:'Verwerking mislukt.');
+  }
   finally{setBusy(null);}
  }
  return <section className="card invoiceReviewSection">
@@ -259,6 +267,8 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
        <span className="invoiceReviewChevron">{isExpanded?'−':'+'}</span>
       </button>
       {isExpanded&&<div className="invoiceReviewExpanded">
+       {error&&errorEmailId===mail.id&&<p className="invoiceReviewMessage error" role="alert">
+        {error} {duplicateLink&&<Link href={duplicateLink}>Bestaande factuur bekijken</Link>}</p>}
        {mail.error_message&&<p className="invoiceReviewHint">{mail.error_message}</p>}
        {!hasPdf?<p className="muted">Geen bruikbare PDF-bijlage gevonden.</p>:<>
         {!documents.length&&<div className="invoiceReviewUnprocessed">
@@ -272,11 +282,29 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
          members={members} suppliers={suppliers} canManage={canManage} run={run} busy={Boolean(busy)} openPdf={openPdf}/>)}
         {canManage&&documents.length>0&&documents.every(x=>x.status==='failed')&&<button className="button secondary" disabled={Boolean(busy)} type="button" onClick={()=>run(mail.id,{action:'extract'})}><RefreshCw size={15}/> Opnieuw automatisch herkennen</button>}
        </>}
-       {canManage&&<div className="invoiceEmailArchiveAction"><button type="button" className="button secondary"
-        disabled={Boolean(busy)} onClick={()=>{
-          const reason=window.prompt('Waarom moet deze e-mail naar het archief?');
-          if(reason?.trim()&&reason.trim().length>=5)void run(mail.id,{action:'archive',reason:reason.trim()});
-        }}>E-mail archiveren</button><small>Voor dubbele of niet-relevante e-mails. De originele PDF blijft bewaard.</small></div>}
+       {canManage&&<div className="invoiceEmailArchiveAction">
+        {archiveTarget===mail.id?
+         <div className="invoiceArchiveInlineEditor">
+          <label htmlFor={'archive-reason-'+mail.id}>Waarom wil je deze e-mail archiveren?</label>
+          <input id={'archive-reason-'+mail.id} autoFocus className="input"
+           placeholder="Bijv. dubbele factuur, niet voor SHAKENSTYLE"
+           maxLength={250} value={archiveReason} onChange={e=>setArchiveReason(e.target.value)}/>
+          <div className="invoiceArchiveInlineActions">
+           <button type="button" className="button secondary" disabled={Boolean(busy)||archiveReason.trim().length<5}
+            onClick={()=>void run(mail.id,{action:'archive',reason:archiveReason.trim()})}>
+            {busy===mail.id?'Archiveren…':'Archiveren bevestigen'}</button>
+           <button type="button" className="button secondary" disabled={Boolean(busy)}
+            onClick={()=>{setArchiveTarget(null);setArchiveReason('');}}>Annuleren</button>
+          </div>
+          <small>Minimaal 5 tekens. De originele PDF blijft bewaard.</small>
+         </div>:
+         <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={()=>{
+           setArchiveTarget(mail.id);
+           setArchiveReason(duplicateDocument?.existing_invoice?.exact_match?'Duplicaat van factuur '+duplicateDocument.invoice_number:'');
+           setError('');
+         }}>E-mail archiveren</button>}
+        {archiveTarget!==mail.id&&<small>Voor dubbele of niet-relevante e-mails. De originele PDF blijft bewaard.</small>}
+       </div>}
       </div>}
     </article>;
    })}</div>}

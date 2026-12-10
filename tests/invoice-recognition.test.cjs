@@ -226,10 +226,10 @@ test('Duplicate confirmed project rows are summed but missing project rows stay 
 
 
 const {canDeclineInvoice}=loadTypeScriptModule('src/lib/invoice-decision.ts');
-test('Second approver may reject or correct, first approver cannot',()=>{
+test('Either assigned approver may reject before forwarding; outsiders cannot',()=>{
  const inv={status:'in_review',approved_first_by:'bas',approved_second_by:null,approval_policy_one:'bas',approval_policy_two:'michael',forward_attempted_at:null,forwarded_at:null};
  assert.equal(canDeclineInvoice(inv,'michael',true,'bas','michael'),true);
- assert.equal(canDeclineInvoice(inv,'bas',true,'bas','michael'),false);
+ assert.equal(canDeclineInvoice(inv,'bas',true,'bas','michael'),true);
  assert.equal(canDeclineInvoice(inv,'outsider',true,'bas','michael'),false);
  assert.equal(canDeclineInvoice(inv,'michael',false,'bas','michael'),false);
  assert.equal(canDeclineInvoice({...inv,forward_attempted_at:'2026-11-10'},'michael',true,'bas','michael'),false);
@@ -740,4 +740,20 @@ test('Two partial invoices on the same project are compared cumulatively to subm
  assert.equal(check.projects[0].totalSubmittedHours,7.25);
  assert.equal(check.projects[0].differenceHours,0);
  assert.equal(crewInvoiceHoursBlockReason(check),null);
+});
+
+
+test('Reject and archive use an inline explanation, never a native prompt',()=>{
+ const inbox=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
+ const approval=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ assert.equal(inbox.includes('window.prompt('),false);
+ assert.match(inbox,/Archiveren bevestigen/);
+ assert.match(inbox,/errorEmailId===mail.id/);
+ assert.match(approval,/invoiceProcessMessage error/);
+});
+test('Previously forwarded invoices remain non-rejectable',()=>{
+ const inv={status:'approved',approved_first_by:'bas',approved_second_by:'michael',
+  approval_policy_one:'bas',approval_policy_two:'michael',forward_attempted_at:null,
+  forwarded_at:'2026-12-10T12:00:00Z'};
+ assert.equal(canDeclineInvoice(inv,'bas',true,'bas','michael'),false);
 });

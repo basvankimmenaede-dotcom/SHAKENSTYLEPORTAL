@@ -186,6 +186,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       </div>}
     </div>
     {canDecline&&selected===inv.id&&<div className="invoiceApprovalCorrection">
+     {error&&<p className="invoiceProcessMessage error" role="alert">{error}</p>}
      <strong>{decision==='reject'?'Factuur afkeuren':'Correctie aanvragen bij de bartender'}</strong>
      <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Waarom keur je deze factuur af?':'Wat moet de bartender aanpassen?'}</label>
      <textarea autoFocus minLength={8} id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
