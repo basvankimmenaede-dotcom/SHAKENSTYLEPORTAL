@@ -7025,3 +7025,21 @@ table td{font-size:12px}
  .invoiceApprovalCompact .invoiceApprovalSteps{gap:8px;flex-direction:column;align-items:flex-start}
  .invoiceApprovalInlineReason{order:10;max-width:100%;width:100%}
 }
+
+
+/* Invoice approvals: button bar never stretches with an open decision form. */
+.invoiceApprovalCompact .invoiceCompactDetails{gap:9px}
+.invoiceApprovalCompact .invoiceApprovalActions{align-items:center;justify-content:flex-start;gap:7px;flex-wrap:wrap}
+.invoiceApprovalCompact .invoiceApprovalActions>.button,
+.invoiceApprovalCompact .invoiceDeclineActions .button{width:auto;height:auto;min-height:34px;padding:8px 11px;align-self:center;white-space:nowrap;line-height:1.2}
+.invoiceApprovalCompact .invoiceDeclineActions{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
+.invoiceSupplierCompact{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;border:1px solid #eae3db;background:#faf9f7;border-radius:8px;padding:9px 12px}
+.invoiceSupplierCompact strong{font-size:12px}
+.invoiceSupplierCompact span{font-size:11px;color:#87796d}
+.invoiceApprovalCompact .invoiceApprovalCorrection{display:grid;gap:7px;max-width:760px;width:100%;padding:12px;background:#faf9f7;border:1px solid #ebe4de;border-radius:9px}
+.invoiceApprovalCompact .invoiceApprovalCorrection>strong{font-size:12px}
+.invoiceApprovalCompact .invoiceApprovalCorrection textarea{width:100%;max-width:100%;min-height:66px;font-size:12px}
+.invoiceApprovalCorrectionFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.invoiceApprovalCorrectionFoot small{font-size:10px;color:#82766b;max-width:500px;line-height:1.4}
+.invoiceApprovalCompact .invoiceApprovalCorrectionFoot .button{height:auto;min-height:34px;padding:7px 11px;flex:0 0 auto}
+@media(max-width:700px){.invoiceApprovalCompact .invoiceApprovalActions>.button,.invoiceApprovalCompact .invoiceDeclineActions .button{white-space:normal}}
