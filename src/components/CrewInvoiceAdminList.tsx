@@ -167,6 +167,10 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve')}>
       {saving===inv.id?'Verwerken…':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
      </button>}
+     {canManage&&['received','in_review'].includes(inv.status)&&!canDecline&&
+      <span className="invoiceApprovalInlineReason" title="Na een eerste akkoord kan alleen de andere ingestelde goedkeurder afkeuren.">
+       Alleen de tweede goedkeurder kan afkeuren
+      </span>}
      {canDecline&&<div className="invoiceDeclineActions">
       {selected===inv.id
        ?<button className="button secondary" type="button" disabled={Boolean(saving)}
@@ -182,17 +186,16 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     {canDecline&&selected===inv.id&&<div className="invoiceApprovalCorrection">
      <strong>{decision==='reject'?'Factuur afkeuren':'Correctie aanvragen bij de bartender'}</strong>
      <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Waarom keur je deze factuur af?':'Wat moet de bartender aanpassen?'}</label>
-     <textarea id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
+     <textarea autoFocus minLength={8} id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
       onChange={e=>setReason(e.target.value)}
       placeholder={decision==='reject'?'Korte reden voor de administratie':'Welke uren, tarieven of onkosten moeten worden gecorrigeerd?'}/>
      <div className="invoiceApprovalCorrectionFoot">
-      <small>{decision==='reject'?'Archiveren zonder e-mail; eventuele eerste goedkeuring vervalt.':'De bartender krijgt een correctiemail; de eerdere goedkeuring vervalt.'}</small>
+      <small>{reason.trim().length<8?'Vul minimaal 8 tekens in om te bevestigen. ':
+       decision==='reject'?'Archiveren zonder e-mail; eventueel eerste akkoord vervalt.':
+       'De bartender krijgt een correctiemail; het eerdere akkoord vervalt.'}</small>
       <button className={decision==='reject'?'button secondary':'button orange'} type="button"
        disabled={Boolean(saving)||reason.trim().length<8}
-       onClick={()=>{
-        if(decision==='reject'&&!window.confirm('Factuur afkeuren en niet doorsturen naar de boekhouding?'))return;
-        void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()});
-       }}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
+       onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()})}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
      </div>
     </div>}
     </div>}
