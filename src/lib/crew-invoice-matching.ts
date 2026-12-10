@@ -21,20 +21,26 @@ export function findCrewInvoiceMatch(input:CrewMatchInput,members:CrewMatchMembe
  const pdfEmails=new Set((input.detectedEmails||[]).map(mailKey).filter(Boolean));
  // Company mentions near the top of the invoice can suggest a match when the vendor label is missing.
  const headerKey=companyKey((input.documentText||'').slice(0,2200));
- type Candidate={id:string;score:number;company:boolean;companyFromText:boolean;invoiceEmail:boolean;supplierAccountEmail:boolean;pdfEmail:boolean};
+ type Candidate={id:string;score:number;company:boolean;companyFromText:boolean;personName:boolean;invoiceEmail:boolean;supplierAccountEmail:boolean;pdfEmail:boolean};
  const candidates:Candidate[]=[];
  for(const m of members){
   const sameCompany=Boolean(company)&&[m.company_name,m.company_alias].some(n=>Boolean(companyKey(n))&&companyKey(n)===company);
   const companyFromText=!sameCompany&&[m.company_name,m.company_alias].some(n=>companyKey(n).length>=7&&headerKey.includes(companyKey(n)));
+  // A full name at the start of the PDF's *supplier* name is a tentative match.
+  // Never search recipient/header text for people's names (it may contain SHAKENSTYLE staff).
+  const normalizedSupplier=String(input.supplierName||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const normalizedName=String(m.full_name||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const personName=normalizedName.length>=10&&normalizedName.split(' ').length>=2
+   &&(normalizedSupplier===normalizedName||normalizedSupplier.startsWith(normalizedName+' '));
   const invoiceEmail=Boolean(supplierEmail)&&supplierEmail===mailKey(m.invoice_email);
   const otherAddresses=[m.email,m.rentman_email,m.login_email_override].map(mailKey).filter(Boolean);
   const supplierAccountEmail=Boolean(supplierEmail)&&otherAddresses.includes(supplierEmail);
   const pdfEmail=[m.invoice_email,...otherAddresses].map(mailKey).filter(Boolean).some(x=>pdfEmails.has(x));
-  const score=(sameCompany?4:0)+(companyFromText?3:0)+(invoiceEmail?5:0)+(supplierAccountEmail?3:0)+(pdfEmail?1:0);
-  if(score)candidates.push({id:m.id,score,company:sameCompany,companyFromText,invoiceEmail,supplierAccountEmail,pdfEmail});
+  const score=(sameCompany?4:0)+(companyFromText?3:0)+(personName?2:0)+(invoiceEmail?5:0)+(supplierAccountEmail?3:0)+(pdfEmail?1:0);
+  if(score)candidates.push({id:m.id,score,company:sameCompany,companyFromText,personName,invoiceEmail,supplierAccountEmail,pdfEmail});
  }
  if(!candidates.length)return {suggestedCrewMemberId:null,strength:'none',reason:'Geen overeenkomst gevonden. Selecteer de bartender handmatig.'};
- const companyIds=new Set(candidates.filter(c=>c.company||c.companyFromText).map(c=>c.id));
+ const companyIds=new Set(candidates.filter(c=>c.company||c.companyFromText||c.personName).map(c=>c.id));
  const supplierEmailIds=new Set(candidates.filter(c=>c.invoiceEmail||c.supplierAccountEmail).map(c=>c.id));
  // Contradictory direct evidence: a supplier company and sender's invoice email refer to different people.
  if(companyIds.size>0&&supplierEmailIds.size>0&&![...companyIds].some(id=>supplierEmailIds.has(id))){
@@ -52,6 +58,7 @@ export function findCrewInvoiceMatch(input:CrewMatchInput,members:CrewMatchMembe
   best.supplierAccountEmail?'E-mailadres van het crewprofiel komt overeen.':
   best.company?'Bedrijfsnaam of handelsnaam komt overeen.':
   best.companyFromText?'Bedrijfsnaam gevonden in de PDF.':
+  best.personName?'Volledige naam vooraan in de leveranciernaam; controleer de koppeling.':
   'Een e-mailadres in de PDF komt overeen; controleer of dit de leverancier is.';
  return {suggestedCrewMemberId:best.id,strength:strong?'strong':'possible',reason:'Voorgestelde match: '+reason+' Bevestig de koppeling na controle van de PDF.'};
 }
