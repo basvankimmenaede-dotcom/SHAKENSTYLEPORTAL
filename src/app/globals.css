@@ -7079,3 +7079,16 @@ table td{font-size:12px}
 .crewAdminDot{height:8px;width:8px;flex:0 0 8px;border-radius:100%;background:#c9c1b8}
 .crewAdminDot.good{background:#57a573}
 @media(max-width:710px){.crewAdminRateFields{grid-template-columns:1fr 1fr}.crewAdminRateFields .button{grid-column:1/-1}.crewAdminInfoGrid{grid-template-columns:1fr}.crewAdminEditor{padding:13px}}
+
+
+/* Invoice hourly rate check remains one unobtrusive row below shift hours. */
+.invoiceRateComparison{display:flex;align-items:center;gap:6px 17px;flex-wrap:wrap;border-top:1px solid #f1ece6;padding:6px 12px;font-size:11px;color:#786a60}
+.invoiceRateComparison>span{display:inline-flex;gap:5px;align-items:center}
+.invoiceRateComparison>span strong{font-weight:730}
+.invoiceRateComparison.match>span:last-child{color:#317a4c;font-weight:720}
+.invoiceRateComparison.difference>span:last-child{color:#c04c23;font-weight:760}
+.invoiceRateComparison.pending>span:last-child{color:#a46b2b;font-weight:710}
+.invoiceProjectHoursRow{grid-template-columns:74px repeat(4,minmax(0,1fr));gap:7px;padding:9px}
+.invoiceProjectHoursRow>strong{font-size:11px}
+.invoiceProjectHoursRow label span{font-size:10px}
+@media(max-width:850px){.invoiceProjectHoursRow{grid-template-columns:1fr 1fr}.invoiceProjectHoursRow>strong{grid-column:1/-1}.invoiceProjectHoursRow label{min-width:0}}
