@@ -48,7 +48,7 @@ export default function InvoiceArchiveList({invoices,emails,comparisons,canManag
    <div className="invoiceArchiveEntryDetail">
     {rejected?<><p>Factuur afgekeurd, niet doorgestuurd en eventueel eerste akkoord ingetrokken.</p>
      <p><strong>Reden:</strong> {inv.correction_reason||'Geen reden geregistreerd.'}</p></>:
-     <p>Goedgekeurd door twee accounts en verzonden via SMTP naar {inv.forward_to||'het boekhoudadres'} op {date(inv.forwarded_at)}. Ontvangst door de boekhouding is niet afzonderlijk bevestigd.</p>}
+     <p>Goedgekeurd door twee accounts en verzonden via SMTP naar {inv.forward_to||'het boekhoudadres'} op {date(inv.forwarded_at)}. Ontvangst door de boekhouding is niet afzonderlijk bevestigd. Deze factuur kun je hier niet meer afkeuren; eventuele correcties lopen via de administratie.</p>}
     {inv.extraction_id&&<a className="button secondary" href={'/api/crew/admin/invoice-extraction/'+inv.extraction_id+'/pdf'}
       target="_blank" rel="noopener noreferrer">Originele PDF bekijken</a>}
     {canManage&&inv.supplier_id&&!rejected&&<a className="button secondary"
