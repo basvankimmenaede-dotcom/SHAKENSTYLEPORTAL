@@ -46,6 +46,16 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
  const changeProjectLine=(number:string,key:'work_hours'|'travel_hours'|'expenses_amount',value:string)=>
   setProjectLines(previous=>({...previous,[number]:{...(previous[number]||{work_hours:'',travel_hours:'',expenses_amount:''}),[key]:value}}));
  const linked=item.status==='linked';
+ const [editing,setEditing]=useState(!item.invoice_number||item.total_amount===null||(!item.suggested_crew_member_id&&!supplierSuggestion));
+ const conciseNote=(item.extraction_notes||'')
+  .replace(/SHAKENSTYLE PDF-herkenning; controleer de velden met het origineel\./gi,'')
+  .replace(/Geen overeenkomst gevonden\. Selecteer de bartender handmatig\./gi,'')
+  .replace(/Voorgestelde match:.*?Bevestig de koppeling na controle van de PDF\./gi,'').trim();
+ const crewName=members.find(m=>m.id===memberId)?.full_name||'Nog niet gekozen';
+ const vendorName=suppliers.find(s=>s.id===supplierId)?.company_name||item.supplier_name||'Nog niet gekozen';
+ const numericHours=projectNumbers.map(n=>projectLines[n]?.work_hours).filter(v=>v!==undefined&&v!=='');
+ const knownHours=numericHours.length===projectNumbers.length&&projectNumbers.length>0;
+ const totalWork=knownHours?numericHours.reduce((sum,v)=>sum+Number(v||0),0):null;
  if(review)return <div className="invoiceReviewPdf">
   <div className="invoiceReviewPdfTop"><div><FileText size={18}/><strong>{item.filename}</strong></div>
    <button type="button" className="button secondary" onClick={()=>openPdf(item.message_id,item.attachment_index,item.filename)}>PDF bekijken</button>
@@ -66,16 +76,26 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     <button type="button" className="button secondary" disabled={busy} onClick={()=>run(item.message_id,{action:'extract'})}>Opnieuw herkennen</button>
    </div>}
   </div>:<>
-   {item.extraction_notes&&<p className="invoiceReviewHint"><AlertCircle size={16}/>{item.extraction_notes}</p>}
-   <div className={'crewInvoiceMatchBanner '+(item.match_strength==='strong'?'strong':item.match_strength==='ambiguous'?'ambiguous':'')}>
-    <div>
-     <strong>{partyType==='supplier'?(supplierSuggestion?'Mogelijke leverancier: '+supplierSuggestion.company_name:'Kies de leverancier handmatig'):(item.suggested_crew_member_id?'Voorgestelde bartender: '+(members.find(m=>m.id===item.suggested_crew_member_id)?.full_name||'Onbekend'):'Bartender handmatig kiezen')}</strong>
-     <span className="invoiceRecognitionStrength">{item.match_strength==='strong'?'Sterke overeenkomst':item.match_strength==='ambiguous'?'Tegenstrijdige gegevens':item.match_strength==='possible'?'Mogelijke overeenkomst':'Geen overeenkomst'}</span>
-     <span>{item.match_reason||'Geen automatische overeenkomst gevonden. Je kunt de factuur handmatig koppelen.'}</span>
-     {item.supplier_name&&<small>Leverancier op factuur: {item.supplier_name}</small>}
-     
+   <div className="invoiceQuickReview">
+    <div className="invoiceQuickFacts">
+     <div><small>Factuurnummer</small><strong>{invoiceNumber||'Niet herkend'}</strong></div>
+     <div><small>Factuurdatum</small><strong>{invoiceDate?new Date(invoiceDate+'T12:00:00').toLocaleDateString('nl-NL'):'Niet herkend'}</strong></div>
+     <div><small>Factuurbedrag</small><strong>{totalAmount!==''&&Number.isFinite(Number(totalAmount))?Number(totalAmount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}):'Niet herkend'}</strong></div>
+     <div><small>{partyType==='crew'?'Bartender':'Leverancier'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong></div>
+    </div>
+    <div className="invoiceQuickProject">
+     <span><strong>Project</strong> {projectNumbers.length?projectNumbers.map(n=>'#'+n).join(' · '):'Niet herkend'}</span>
+     {partyType==='crew'&&<span><strong>Werkuren</strong> {totalWork===null?'Niet herkend':totalWork.toLocaleString('nl-NL')+' u'}</span>}
+     {partyType==='crew'&&<span className={'invoiceQuickMatch '+(item.match_strength==='strong'?'verified':'')}>{item.match_strength==='strong'?'Sterke match':item.match_strength==='possible'?'Mogelijke match':'Controleer koppeling'}</span>}
+    </div>
+    {conciseNote&&<p className="invoiceQuickNote" title={conciseNote}>{conciseNote}</p>}
+    <div className="invoiceQuickControls">
+     <span>{linked?'Factuur gekoppeld':'Controleer de PDF en bevestig de koppeling.'}</span>
+     {!linked&&canManage&&<button className="button secondary" type="button" aria-expanded={editing}
+      onClick={()=>setEditing(value=>!value)}>{editing?'Velden sluiten':'Gegevens aanpassen'}</button>}
     </div>
    </div>
+   {editing&&!linked&&<div className="invoiceQuickEditor">
    <div className="invoiceReviewFields">
     <label><span>Factuurnummer</span><input className="input" value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} maxLength={64} disabled={linked||!canManage}/></label>
     <label><span>Factuurdatum</span><input className="input" type="date" value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)} disabled={linked||!canManage}/></label>
@@ -119,6 +139,8 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       </div>}
      {!projectFormatValid&&<p className="invoiceProjectHoursHint">Gebruik alleen geldige projectnummers van 4 tot 8 cijfers.</p>}
     </div>
+
+   </div>}
    <div className="invoiceReviewFooter">
     <span>{linked?'Deze factuur is gekoppeld.':partyType==='supplier'?'Controleer de gegevens met de originele PDF. Projectkoppeling is optioneel.':'Controleer de herkende gegevens met de PDF. Je moet de koppeling altijd zelf bevestigen.'}</span>
     {!linked&&canManage&&<button className="button secondary" type="button" disabled={busy} onClick={()=>{
