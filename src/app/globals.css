@@ -6949,3 +6949,26 @@ table td{font-size:12px}
 .crewProfileSyncTools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 12px}
 .crewProfileSyncTools .button{font-size:11px}
 .crewProfileSyncTools p{font-size:11px;margin:0}
+
+
+/* Incoming invoice: compact, scannable summary before editing. */
+.invoiceQuickReview{display:grid;gap:9px;padding:12px 14px;border:1px solid #ece5dc;border-radius:11px;background:#fbfaf8}
+.invoiceQuickFacts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.invoiceQuickFacts>div{min-width:0;display:grid;align-content:start;gap:3px}
+.invoiceQuickFacts small{font-size:10px;font-weight:650;color:#888077}
+.invoiceQuickFacts strong{font-size:12px;font-weight:740;color:#2c2823;overflow-wrap:anywhere;line-height:1.35}
+.invoiceQuickProject{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;border-top:1px solid #eee6de;padding-top:9px;font-size:12px}
+.invoiceQuickProject>span{display:inline-flex;gap:6px;align-items:center}
+.invoiceQuickProject>span>strong{font-weight:730}
+.invoiceQuickMatch{color:#a46b31;font-weight:700}
+.invoiceQuickMatch.verified{color:#307b4d}
+.invoiceQuickNote{font-size:11px;line-height:1.45;color:#90663a;margin:0;white-space:normal}
+.invoiceQuickControls{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
+.invoiceQuickControls>span{font-size:11px;color:#877d73}
+.invoiceQuickControls .button{font-size:11px;padding:8px 11px;min-height:34px}
+.invoiceQuickEditor{border:1px solid #ece5dc;padding:13px;border-radius:11px;display:grid;gap:10px}
+.invoiceQuickEditor .invoiceReviewFields{margin:0}
+.invoiceQuickEditor .invoiceProjectEntry{margin:0}
+.invoiceQuickEditor .invoiceProjectHoursHint{font-size:11px}
+@media(max-width:850px){.invoiceQuickFacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.invoiceQuickReview{padding:10px}.invoiceQuickFacts{gap:9px}.invoiceQuickProject{gap:6px 12px}.invoiceQuickControls .button{width:100%}}
