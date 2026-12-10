@@ -136,7 +136,12 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   billing_item_id:billingMap.get(inv.id)||null,
   name:inv.supplier_id?(supplierNames.get(inv.supplier_id)||'Onbekende leverancier'):(names.get(inv.crew_member_id||'')||'Onbekende medewerker')
  }));
- const visibleInvoices=view==='differences'?allMapped.filter(inv=>['difference','missing_report'].includes(comparisons[inv.id]?.status)) :allMapped;
+ const visibleInvoices=view==='differences'?allMapped.filter(inv=>{
+  const check=comparisons[inv.id];
+  return Boolean(check&&['difference','missing_report'].includes(check.status))
+   ||Boolean(check?.projects.some(project=>project.rateStatus
+    &&project.rateStatus!=='match'&&project.rateStatus!=='not_checked'));
+ }) :allMapped;
  const filteredInvoices=view==='differences'?visibleInvoices.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE):visibleInvoices;
  const extractRows=(openPdfs.data||[]).map(e=>{
   const {text_preview:text,...safe}=e;
