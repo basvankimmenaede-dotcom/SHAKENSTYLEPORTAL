@@ -64,7 +64,11 @@ export function compareInvoiceToShiftReports(input:{
   const cumulativeHours=allKnown?two(invoiceHours+previousInvoiceClaims.reduce((sum,item)=>sum+Number(item.workHours||0),0)):null;
   // An incomplete set of submitted reports cannot establish a monetary or hourly deviation.
   const completeReports=assignmentsForProject.length>0&&actualReports.length===assignmentsForProject.length;
-  const hoursDiff=!completeReports||invoiceHours===null?null:two(invoiceHours-worked);
+  // For a project invoiced in parts, compare the cumulative hours with the
+  // report total. Comparing each partial invoice individually gives false deviations.
+  // If a prior invoice has unknown hours, refuse to claim the sum is verified.
+  const comparedHours=previousInvoiceClaims.length?cumulativeHours:invoiceHours;
+  const hoursDiff=!completeReports||comparedHours===null?null:two(comparedHours-worked);
   // A repeat invoice may individually match the report, while the combined
   // billed hours exceed what the bartender actually reported on that project.
   const cumulativeOverbilledHours=completeReports&&cumulativeHours!==null&&previousInvoiceClaims.length
@@ -141,10 +145,15 @@ export function crewInvoiceHoursBlockReason(check:InvoiceCheck):string|null{
   if(p.submittedShifts===0||p.submittedShifts<p.plannedShifts)
    return 'Er ontbreken nog ingediende shiftrapporten voor project #'+p.projectNumber+'.';
   if(p.invoicedHours===null||p.differenceHours===null)
-   return 'Vul de factuururen voor project #'+p.projectNumber+' in voordat je de factuur goedkeurt.';
+   return p.previousInvoiceClaims?.length?
+    'De uren van een eerdere factuur op project #'+p.projectNumber+' zijn onbekend. Controleer alle facturen voordat je goedkeurt.':
+    'Vul de factuururen voor project #'+p.projectNumber+' in voordat je de factuur goedkeurt.';
   if(Math.abs(p.differenceHours)>0.05)
-   return 'De factuururen voor #'+p.projectNumber+' wijken af van het shiftrapport ('+
-    p.invoicedHours+' uur tegenover '+p.reportedHours+' uur). Vraag een correctie aan.';
+   return p.previousInvoiceClaims?.length?
+    'De gezamenlijke factuururen voor #'+p.projectNumber+' wijken af van het shiftrapport ('+
+     p.totalSubmittedHours+' uur inclusief eerdere facturen tegenover '+p.reportedHours+' uur). Controleer mogelijke dubbeltelling.':
+    'De factuururen voor #'+p.projectNumber+' wijken af van het shiftrapport ('+
+     p.invoicedHours+' uur tegenover '+p.reportedHours+' uur). Vraag een correctie aan.';
   if(p.cumulativeOverbilledHours!==null&&p.cumulativeOverbilledHours!==undefined
      &&p.cumulativeOverbilledHours>0.05)
    return 'Op project #'+p.projectNumber+' is door deze bartender al eerder gefactureerd. Samen '+
