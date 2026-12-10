@@ -6972,3 +6972,56 @@ table td{font-size:12px}
 .invoiceQuickEditor .invoiceProjectHoursHint{font-size:11px}
 @media(max-width:850px){.invoiceQuickFacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.invoiceQuickReview{padding:10px}.invoiceQuickFacts{gap:9px}.invoiceQuickProject{gap:6px 12px}.invoiceQuickControls .button{width:100%}}
+
+
+/* Truly compact approval checks: one row per project, details available on demand. */
+.invoiceApprovalCompact .invoiceCompactDetails{padding:10px 14px 12px;gap:8px}
+.invoiceApprovalCompact .invoiceComparison{margin:0}
+.invoiceComparisonCompact{background:#fff}
+.invoiceComparisonCompact .invoiceComparisonTitle{padding:8px 12px;min-height:37px}
+.invoiceComparisonCompact .invoiceComparisonTitle strong{font-size:12px}
+.invoiceComparisonCompact .invoiceCompareTag{padding:4px 7px;font-size:10px}
+.invoiceCompareCompactRow{border-top:1px solid #f0ebe6}
+.invoiceCompareCompactGrid{display:grid;grid-template-columns:minmax(210px,1fr) repeat(3,85px) minmax(85px,135px);align-items:center;gap:10px;padding:9px 12px;min-height:48px}
+.invoiceCompareCompactProject{display:grid;gap:2px;min-width:0}
+.invoiceCompareCompactProject strong{font-size:11px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.invoiceCompareCompactProject small{font-size:10px;color:#8b8076}
+.invoiceCompareCompactValue{display:grid;gap:2px;min-width:0}
+.invoiceCompareCompactValue small{font-size:10px;color:#8b8076}
+.invoiceCompareCompactValue strong{font-size:13px;font-weight:750;white-space:nowrap}
+.invoiceCompareCompactValue strong.difference{color:#c45425}
+.invoiceCompareCompactStatus{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
+.invoiceCompareCompactDetails{position:relative;font-size:10px}
+.invoiceCompareCompactDetails>summary{cursor:pointer;color:#a95a21;font-size:10px;font-weight:720;list-style:none;padding:5px 2px}
+.invoiceCompareCompactDetails>summary::-webkit-details-marker{display:none}
+.invoiceCompareCompactDetails>summary:after{content:" ▾"}
+.invoiceCompareCompactExtra{position:absolute;right:0;top:calc(100% + 4px);z-index:5;width:min(350px,85vw);display:grid;gap:6px;padding:12px 14px;background:#fff;border:1px solid #e8dfd6;border-radius:9px;box-shadow:0 12px 30px rgba(0,0,0,.1);font-size:11px;color:#6b625a;line-height:1.4}
+.invoiceCompareMethod{padding:6px 12px;border-top:1px solid #f1ece6;font-size:10px;color:#8b8178}
+.invoiceCompareMethod summary{cursor:pointer;list-style:none;font-size:10px}
+.invoiceCompareMethod summary::-webkit-details-marker{display:none}
+.invoiceCompareMethod p{font-size:10px;line-height:1.4;max-width:680px;margin:6px 0}
+.invoiceApprovalCompact .invoiceApprovalSteps{gap:16px;margin:0;align-items:center}
+.invoiceApprovalCompact .invoiceApprovalStep{background:transparent;min-width:0;padding:0;gap:5px}
+.invoiceApprovalCompact .invoiceApprovalStep svg{width:13px;height:13px}
+.invoiceApprovalCompact .invoiceApprovalStep>div{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.invoiceApprovalCompact .invoiceApprovalStep strong,.invoiceApprovalCompact .invoiceApprovalStep span{font-size:10px}
+.invoiceApprovalCompact .invoiceApprovalActions{gap:7px;align-items:center}
+.invoiceApprovalCompact .invoiceApprovalActions .button{min-height:33px;padding:7px 10px;font-size:11px}
+.invoiceApprovalCompact .invoiceApprovalWarning{padding:7px 9px;margin:0}
+.invoiceApprovalInlineReason{display:inline-flex;align-items:center;gap:5px;max-width:320px;min-width:90px;font-size:10px;color:#a66322}
+.invoiceApprovalInlineReason svg{flex:0 0 auto}
+.invoiceApprovalInlineReason>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.invoiceApprovalCompact .invoiceProjectEditor{margin:0;padding:12px;gap:9px}
+.invoiceApprovalCompact .invoiceApprovalCorrection{gap:7px}
+@media(max-width:850px){
+ .invoiceCompareCompactGrid{grid-template-columns:minmax(0,1fr) repeat(3,68px) 65px;gap:7px;padding:8px 10px}
+ .invoiceCompareCompactStatus .invoiceCompareTag{display:none}
+}
+@media(max-width:650px){
+ .invoiceCompareCompactGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+ .invoiceCompareCompactProject{grid-column:1/-1}
+ .invoiceCompareCompactStatus{grid-column:1/-1;justify-content:flex-start}
+ .invoiceCompareCompactStatus .invoiceCompareTag{display:inline-flex}
+ .invoiceApprovalCompact .invoiceApprovalSteps{gap:8px;flex-direction:column;align-items:flex-start}
+ .invoiceApprovalInlineReason{order:10;max-width:100%;width:100%}
+}

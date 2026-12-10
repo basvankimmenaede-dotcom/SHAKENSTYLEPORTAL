@@ -134,6 +134,10 @@ test('Missing reports remain missing, even when planned hours equal invoice hour
  assert.equal(result.status,'missing_report');
  assert.equal(result.projects[0].reportedHours,0);
  assert.equal(result.projects[0].plannedHours,8);
+ // No report means no proven hours, travel or expenses difference.
+ assert.equal(result.projects[0].differenceHours,null);
+ assert.equal(result.projects[0].travelDifferenceHours,null);
+ assert.equal(result.projects[0].expensesDifference,null);
 });
 test('A reported-hours difference is calculated per project',()=>{
  const result=compareInvoiceToShiftReports({
@@ -456,4 +460,24 @@ test('An hourly quantity is rejected if its price or project cannot be verified'
   'Totaalbedrag excl. btw € 260,00'].join('\n');
  assert.equal(recognizeInvoiceProjects(malformed,'invoice.pdf',['11071']).lines[0].work_hours,null);
  assert.equal(recognizeInvoiceProjects(withoutProject,'invoice.pdf',['11071']).lines.length,0);
+});
+
+test('Partial reports do not produce a misleading hour difference',()=>{
+ const result=compareInvoiceToShiftReports({
+  crewMemberId:'luca',projectNumbers:['11057'],
+  projectLines:[{project_number:'11057',work_hours:8,travel_hours:1,expenses_amount:5,source:'manual',evidence:null}],
+  catalog:[{rentman_project_id:3578,project_number:'11057',project_name:'Demo'}],
+  assignments:[
+   {id:'a1',crew_member_id:'luca',rentman_project_id:3578,starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T12:00:00Z'},
+   {id:'a2',crew_member_id:'luca',rentman_project_id:3578,starts_at:'2026-10-22T08:00:00Z',ends_at:'2026-10-22T12:00:00Z'}
+  ],
+  reports:[{assignment_id:'a1',work_started_at:'2026-10-21T08:00:00Z',work_ended_at:'2026-10-21T12:00:00Z',
+   break_minutes:0,travel_minutes:0,expenses_amount:0,status:'submitted'}],
+  billing:[]
+ });
+ assert.equal(result.status,'missing_report');
+ assert.equal(result.projects[0].reportedHours,4);
+ assert.equal(result.projects[0].differenceHours,null);
+ assert.equal(result.projects[0].travelDifferenceHours,null);
+ assert.equal(result.projects[0].expensesDifference,null);
 });

@@ -1,5 +1,6 @@
 'use client';
-import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
+import type {InvoiceCheck,ProjectCheck} from '@/lib/invoice-shift-comparison';
+
 export const checkLabels={
  match:'Uren & kosten komen overeen',
  difference:'Afwijking gevonden',
@@ -8,39 +9,57 @@ export const checkLabels={
 };
 const euro=(value:number)=>value.toLocaleString('nl-NL',{style:'currency',currency:'EUR'});
 const hours=(value:number)=>value.toLocaleString('nl-NL',{maximumFractionDigits:2})+' u';
+function projectStatus(item:ProjectCheck){
+ if(item.status==='match')return 'Klopt';
+ if(item.status==='difference')return 'Afwijking';
+ if(item.status==='missing_report')return 'Rapport ontbreekt';
+ if(item.status==='missing_assignment')return 'Geen dienst';
+ if(item.status==='unknown_project')return 'Onbekend project';
+ return 'Controleren';
+}
 export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceCheck}){
  if(!comparison.projects.length)return <div className="invoiceCompareEmpty">
-  <strong>Projectnummer ontbreekt</strong>
-  <span>De factuur heeft nog geen bevestigd projectnummer. Zonder projectnummer kunnen we de shiftrapporten niet vergelijken.</span>
+  <strong>Shiftrapportcontrole niet mogelijk</strong>
+  <span>Er is nog geen bevestigd projectnummer gekoppeld.</span>
  </div>;
- return <div className="invoiceComparison">
-  <div className="invoiceComparisonTitle"><strong>Vergelijking met shiftrapporten</strong>
-   <span className={'invoiceCompareTag '+comparison.status}>{checkLabels[comparison.status]}</span></div>
-  {comparison.projects.map(item=><div className="invoiceComparisonProject" key={item.projectNumber}>
-   <div className="invoiceComparisonProjectHead">
-    <div><strong>#{item.projectNumber}{item.projectName?' · '+item.projectName:''}</strong>
-      <small>{item.projectId===null?'Project nog niet gekoppeld':item.submittedShifts+' van '+item.plannedShifts+' shiftrapporten ontvangen'}</small></div>
-    <span className={'invoiceCompareTag '+item.status}>
-     {item.status==='match'?'Overeenkomst':item.status==='difference'?'Afwijking':
-      item.status==='missing_report'?'Rapport ontbreekt':item.status==='missing_assignment'?'Geen diensten':
-      item.status==='unknown_project'?'Onbekend project':'Nog controleren'}</span>
-   </div>
-   <div className="invoiceComparisonMetrics">
-     <div><span>Factuururen</span><strong>{item.invoicedHours===null?'—':hours(item.invoicedHours)}</strong></div>
-     <div><span>Shiftrapport</span><strong>{item.submittedShifts?hours(item.reportedHours):'—'}</strong></div>
-     <div><span>Verschil uren</span><strong className={item.differenceHours!==null&&Math.abs(item.differenceHours)>0.05?'difference':''}>
-       {item.differenceHours===null?'—':(item.differenceHours>0?'+':'')+hours(item.differenceHours)}</strong></div>
-     <div><span>Geplande uren (info)</span><strong>{item.plannedShifts?hours(item.plannedHours):'—'}</strong></div>
-   </div>
-   {(item.invoicedTravelHours!==null||item.invoicedExpenses!==null)&&<div className="invoiceCompareExtras">
-     {item.invoicedTravelHours!==null?<span>Reistijd: factuur {hours(item.invoicedTravelHours)} / rapport {hours(item.reportedTravelHours)}
-      {item.travelDifferenceHours!==null&&Math.abs(item.travelDifferenceHours)>0.05?' · verschil '+hours(item.travelDifferenceHours):''}</span>:null}
-     {item.invoicedExpenses!==null?<span>Onkosten: factuur {euro(item.invoicedExpenses)} / rapport {euro(item.reportedExpenses)}
-      {item.expensesDifference!==null&&Math.abs(item.expensesDifference)>0.01?' · verschil '+euro(item.expensesDifference):''}</span>:null}
-   </div>}
-   <p className="invoiceCompareNote">{item.note}</p>
-   <p className="invoiceComparisonNote">Controle van de ontvangen bartenderfactuur tegenover het shiftrapport; onafhankelijk van de uitgaande klantfacturatie.</p>
-  </div>)}
-  <p className="invoiceComparisonDisclaimer">Uurtarieven en het volledige factuurtotaal worden nog niet automatisch geverifieerd. De controle vergelijkt alleen daadwerkelijk beschikbare gegevens.</p>
+ return <div className="invoiceComparison invoiceComparisonCompact">
+  <div className="invoiceComparisonTitle">
+   <strong>Vergelijking met shiftrapporten</strong>
+   <span className={'invoiceCompareTag '+comparison.status}>{checkLabels[comparison.status]}</span>
+  </div>
+  {comparison.projects.map(item=>{
+   const complete=item.projectId!==null&&item.plannedShifts>0&&item.submittedShifts===item.plannedShifts;
+   const difference=complete?item.differenceHours:null;
+   const extra= item.invoicedTravelHours!==null||item.invoicedExpenses!==null||Boolean(item.note);
+   return <div className="invoiceCompareCompactRow" key={item.projectNumber}>
+    <div className="invoiceCompareCompactGrid">
+     <div className="invoiceCompareCompactProject">
+      <strong title={item.projectName||''}>#{item.projectNumber}{item.projectName?' · '+item.projectName:''}</strong>
+      <small>{item.projectId===null?'Project niet gekoppeld':item.submittedShifts+'/'+item.plannedShifts+' shiftrapporten'}</small>
+     </div>
+     <div className="invoiceCompareCompactValue"><small>Factuur</small><strong>{item.invoicedHours===null?'—':hours(item.invoicedHours)}</strong></div>
+     <div className="invoiceCompareCompactValue"><small>Rapport</small><strong>{item.submittedShifts?hours(item.reportedHours):'—'}</strong></div>
+     <div className="invoiceCompareCompactValue"><small>Verschil</small>
+      <strong className={difference!==null&&Math.abs(difference)>0.05?'difference':''}>{difference===null?'—':(difference>0?'+':'')+hours(difference)}</strong>
+     </div>
+     <div className="invoiceCompareCompactStatus">
+      {comparison.projects.length>1&&<span className={'invoiceCompareTag '+item.status}>{projectStatus(item)}</span>}
+      {extra&&<details className="invoiceCompareCompactDetails">
+       <summary>Details</summary>
+       <div className="invoiceCompareCompactExtra">
+        <span>Planning: {item.plannedShifts?hours(item.plannedHours):'—'} (alleen info)</span>
+        {item.invoicedTravelHours!==null&&<span>Reistijd: factuur {hours(item.invoicedTravelHours)} · rapport {complete?hours(item.reportedTravelHours):'—'}</span>}
+        {item.invoicedExpenses!==null&&<span>Onkosten: factuur {euro(item.invoicedExpenses)} · rapport {complete?euro(item.reportedExpenses):'—'}</span>}
+        {item.note&&<span>{item.note}</span>}
+       </div>
+      </details>}
+     </div>
+    </div>
+   </div>;
+  })}
+  <details className="invoiceCompareMethod">
+   <summary>Over deze controle</summary>
+   <p>Alleen ingediende shiftrapporten worden vergeleken. Geplande uren zijn uitsluitend informatief. Uurtarieven en het totale factuurbedrag worden nog niet automatisch gecontroleerd.</p>
+  </details>
  </div>;
 }

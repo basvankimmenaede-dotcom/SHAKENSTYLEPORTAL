@@ -40,9 +40,11 @@ export function compareInvoiceToShiftReports(input:{
   const travel=two(actualReports.reduce((sum,r)=>sum+Number(r.travel_minutes||0)/60,0));
   const expenses=two(actualReports.reduce((sum,r)=>sum+Number(r.expenses_amount||0),0));
   const invoiceHours=line?.work_hours??null,travelClaim=line?.travel_hours??null,expensesClaim=line?.expenses_amount??null;
-  const hoursDiff=invoiceHours===null?null:two(invoiceHours-worked);
-  const travelDiff=travelClaim===null?null:two(travelClaim-travel);
-  const expensesDiff=expensesClaim===null?null:two(expensesClaim-expenses);
+  // An incomplete set of submitted reports cannot establish a monetary or hourly deviation.
+  const completeReports=assignmentsForProject.length>0&&actualReports.length===assignmentsForProject.length;
+  const hoursDiff=!completeReports||invoiceHours===null?null:two(invoiceHours-worked);
+  const travelDiff=!completeReports||travelClaim===null?null:two(travelClaim-travel);
+  const expensesDiff=!completeReports||expensesClaim===null?null:two(expensesClaim-expenses);
   const queueItem=project?billing.find(b=>b.rentman_project_id===project.rentman_project_id):undefined;
   let status:ProjectCheck['status']='unverified',note='Controleer de uren en bedragen met de originele PDF.';
   if(!project){status='unknown_project';note='Dit projectnummer is nog niet gekoppeld aan een Rentman-project.';}
