@@ -12,7 +12,7 @@ import {INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory} from '@/lib/invoi
 type Invoice={
  id:string;extraction_id:string|null;supplier_id:string|null;billing_item_id:string|null;cost_category:string|null;invoice_number:string;name:string;total_amount:number|null;status:string;
  correction_reason:string|null;created_at:string;approved_first_by:string|null;approved_second_by:string|null;
- project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;travel_hours:number|null;expenses_amount:number|null}[];
+ project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
  approval_policy_one:string|null;approval_policy_two:string|null;forward_to:string|null;
  forwarded_at:string|null;forward_attempted_at:string|null;forward_error:string|null;
 };
@@ -36,16 +36,17 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  const [preview,setPreview]=useState<{id:string;number:string}|null>(null);
  const [editId,setEditId]=useState<string|null>(null);
  const [editProjects,setEditProjects]=useState('');
- const [editLines,setEditLines]=useState<Record<string,{work_hours:string;travel_hours:string;expenses_amount:string}>>({});
+ const [editLines,setEditLines]=useState<Record<string,{work_hours:string;hourly_rate:string;travel_hours:string;expenses_amount:string}>>({});
  const editNumbers=[...new Set(editProjects.split(/[\s;,]+/).map(s=>s.trim()).filter(Boolean))].slice(0,15);
  const editValid=editNumbers.every(n=>/^\d{4,8}$/.test(n));
- const setLine=(number:string,key:'work_hours'|'travel_hours'|'expenses_amount',value:string)=>{
-   setEditLines(previous=>({...previous,[number]:{...(previous[number]||{work_hours:'',travel_hours:'',expenses_amount:''}),[key]:value}}));
+ const setLine=(number:string,key:'work_hours'|'hourly_rate'|'travel_hours'|'expenses_amount',value:string)=>{
+   setEditLines(previous=>({...previous,[number]:{...(previous[number]||{work_hours:'',hourly_rate:'',travel_hours:'',expenses_amount:''}),[key]:value}}));
  };
  const startEdit=(inv:Invoice)=>{
   setEditId(inv.id);setEditProjects((inv.project_numbers||[]).join(', '));
   setEditLines(Object.fromEntries((inv.project_lines||[]).map(line=>[line.project_number,{
    work_hours:line.work_hours===null?'':String(line.work_hours),
+   hourly_rate:line.hourly_rate==null?'':String(line.hourly_rate),
    travel_hours:line.travel_hours===null?'':String(line.travel_hours),
    expenses_amount:line.expenses_amount===null?'':String(line.expenses_amount)
   }])));
@@ -92,8 +93,11 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const review=comparisons[inv.id]||{status:'unverified' as const,projects:[]};
    const shiftHoursBlock=supplierInvoice?null:crewInvoiceHoursBlockReason(review);
    const canEdit=canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
-   const needsAttention=!supplierInvoice&&['difference','missing_report'].includes(review.status);
-   const comparisonLabel=supplierInvoice?'Leverancier':review.status==='difference'?'Afwijking':review.status==='missing_report'?'Rapport ontbreekt':review.status==='match'?'Uren kloppen':'Controle nodig';
+   const rateNeedsAttention=review.projects.some(p=>p.rateStatus&&p.rateStatus!=='match'&&p.rateStatus!=='not_checked');
+   const needsAttention=!supplierInvoice&&(['difference','missing_report'].includes(review.status)||rateNeedsAttention);
+   const comparisonLabel=supplierInvoice?'Leverancier':review.status==='difference'?'Afwijking':
+    review.status==='missing_report'?'Rapport ontbreekt':rateNeedsAttention?'Tarief controleren':
+    review.status==='match'?'Uren & tarief kloppen':'Controle nodig';
    const expandedNow=expanded===inv.id;
    return <section key={inv.id} className="card invoiceApprovalCard invoiceApprovalCompact">
     <button className="invoiceCompactToggle" type="button" aria-expanded={expandedNow}
@@ -123,7 +127,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       <p>{supplierInvoice?'Een leveranciersfactuur mag ook zonder projectnummer worden opgeslagen.':'Controleer de uren per project tegen de originele PDF. Laat onbekende gegevens leeg.'}</p>
       {!supplierInvoice&&editValid&&editNumbers.map(n=><div className="invoiceProjectHoursRow" key={n}>
        <strong>#{n}</strong>
-       {([['work_hours','Factuururen'],['travel_hours','Reisuren'],['expenses_amount','Onkosten (€)']] as const)
+       {([['work_hours','Factuururen'],['hourly_rate','Uurtarief (€)'],['travel_hours','Reisuren'],['expenses_amount','Onkosten (€)']] as const)
         .map(([key,label])=><label key={key}><span>{label}</span>
          <input className="input" type="number" step="0.01" min="0" value={editLines[n]?.[key]||''}
           onChange={e=>setLine(n,key,e.target.value)} placeholder="Niet vermeld"/></label>)}
@@ -133,6 +137,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
        onClick={()=>post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/project-review',{projectNumbers:editNumbers,
         projectLines:editNumbers.map(project_number=>({
          project_number,work_hours:editLines[project_number]?.work_hours||null,
+         hourly_rate:editLines[project_number]?.hourly_rate||null,
          travel_hours:editLines[project_number]?.travel_hours||null,
          expenses_amount:editLines[project_number]?.expenses_amount||null
         }))})}>Projectgegevens opslaan</button>
