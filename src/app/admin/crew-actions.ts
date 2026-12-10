@@ -64,3 +64,34 @@ export async function syncCrewFromRentman(){
   return {ok:false,message:'Crewleden synchroniseren mislukt. Controleer de serverlogs.'};
  }
 }
+
+/** Negotiated freelancer purchase rate; immutable historical agreements. */
+export async function saveCrewAgreedRate(data:FormData){
+ const {user}=await requireAdmin();
+ const id=String(data.get('crew_member_id')||'').trim();
+ const rateText=String(data.get('hourly_rate_eur')||'').trim().replace(',','.');
+ const start=String(data.get('valid_from')||'').trim();
+ const note=String(data.get('rate_note')||'').trim();
+ if(!uuid.test(id))return {ok:false,message:'Ongeldig crewprofiel.'};
+ if(!/^\d{1,3}(?:\.\d{1,2})?$/.test(rateText))return {ok:false,message:'Gebruik een geldig uurtarief in euro, bijvoorbeeld 32,50.'};
+ const rate=Number(rateText);
+ if(!Number.isFinite(rate)||rate<=0||rate>999)return {ok:false,message:'Uurtarief moet boven € 0 en maximaal € 999 liggen.'};
+ if(!/^20\d{2}-\d{2}-\d{2}$/.test(start)||new Date(start+'T12:00:00Z').toISOString().slice(0,10)!==start)
+  return {ok:false,message:'Controleer de ingangsdatum.'};
+ if(note.length>300)return {ok:false,message:'Toelichting maximaal 300 tekens.'};
+ const admin=createAdminClient();
+ const {data:member,error:loadError}=await admin.from('crew_portal_members')
+  .select('id,portal_deleted').eq('id',id).maybeSingle();
+ if(loadError||!member||member.portal_deleted)return {ok:false,message:'Dit crewprofiel is niet beschikbaar.'};
+ const {error}=await admin.from('crew_agreed_hourly_rates').insert({
+  crew_member_id:id,valid_from:start,hourly_rate_eur:rate,note:note||null,created_by:user.id
+ });
+ if(error){
+  if(error.code==='23505')return {ok:false,message:'Voor deze medewerker bestaat al een tarief vanaf deze datum. Kies een nieuwe ingangsdatum.'};
+  console.error('Unable to save crew negotiated rate',error.message);
+  return {ok:false,message:'Uurtarief kon niet worden opgeslagen. Controleer of de tarieftabel geactiveerd is.'};
+ }
+ revalidatePath('/admin/users/crew');
+ revalidatePath('/planning/crew-invoices');
+ return {ok:true,message:'Afgesproken uurtarief opgeslagen vanaf '+new Date(start+'T12:00:00Z').toLocaleDateString('nl-NL')+'.'};
+}
