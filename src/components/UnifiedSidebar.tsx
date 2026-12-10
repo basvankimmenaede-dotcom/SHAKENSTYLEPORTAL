@@ -5,7 +5,7 @@ import {
   BadgeEuro,Boxes,ReceiptText,Building2,CalendarClock,CalendarDays,
   CheckSquare2,ChevronDown,ClipboardCheck,Gauge,PackageSearch,Route,
   Settings,SlidersHorizontal,Users,UserRoundCog,ShieldCheck,
-  KeyRound,Mail,Clock3,BriefcaseBusiness,ContactRound,
+  KeyRound,Mail,BriefcaseBusiness,ContactRound,
   FileCheck2,Repeat2,Monitor,ListChecks
 } from 'lucide-react';
 import type {LucideIcon} from 'lucide-react';
@@ -44,10 +44,7 @@ export default function UnifiedSidebar({
     ]}]:[]),
     ...(admin?[{
       key:'personnel',label:'Personeel',icon:Users,items:[
-        {href:'/admin/personeel',label:'Overzicht',icon:Gauge,exact:true},
-        {href:'/admin/users/crew',label:'Crewprofielen',icon:UserRoundCog},
-        {href:'/admin/personeel/inloggen',label:'Crew-loginstatus',icon:KeyRound},
-        {href:'/admin/personeel/tarieven',label:'Tarieven & contracturen',icon:Clock3}
+        {href:'/admin/users/crew',label:'Crewadministratie',icon:UserRoundCog}
       ]
     },{
       key:'customers',label:'Klanten',icon:Building2,items:[
