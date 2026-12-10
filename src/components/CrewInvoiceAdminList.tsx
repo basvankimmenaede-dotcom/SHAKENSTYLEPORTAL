@@ -17,11 +17,11 @@ type Invoice={
  forwarded_at:string|null;forward_attempted_at:string|null;forward_error:string|null;
 };
 type Approver={id:string;full_name:string};
-export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,approvers,configuredOne,configuredTwo,configuredForwardTo,comparisons}:{
+export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,approvers,configuredOne,configuredTwo,configuredForwardTo,comparisons,highlightedInvoiceId}:{
  invoices:Invoice[];canManage:boolean;currentUserId:string;approvers:Approver[];
- configuredOne:string;configuredTwo:string;configuredForwardTo:string;comparisons:Record<string,InvoiceCheck>;
+ configuredOne:string;configuredTwo:string;configuredForwardTo:string;comparisons:Record<string,InvoiceCheck>;highlightedInvoiceId?:string|null;
 }){
- const [expanded,setExpanded]=useState<string|null>(null);
+ const [expanded,setExpanded]=useState<string|null>(highlightedInvoiceId&&invoices.some(i=>i.id===highlightedInvoiceId)?highlightedInvoiceId:null);
  const [selected,setSelected]=useState<string|null>(null);
  const [decision,setDecision]=useState<'reject'|'correct'>('correct');
  const [reason,setReason]=useState('');
@@ -94,12 +94,15 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const shiftHoursBlock=supplierInvoice?null:crewInvoiceHoursBlockReason(review);
    const canEdit=canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
    const rateNeedsAttention=review.projects.some(p=>p.rateStatus&&p.rateStatus!=='match'&&p.rateStatus!=='not_checked');
-   const needsAttention=!supplierInvoice&&(['difference','missing_report'].includes(review.status)||rateNeedsAttention);
+   const priorInvoiceExists=review.projects.some(p=>Boolean(p.previousInvoiceClaims?.length));
+   const needsAttention=!supplierInvoice&&(['difference','missing_report'].includes(review.status)||rateNeedsAttention||priorInvoiceExists);
    const comparisonLabel=supplierInvoice?'Leverancier':review.status==='difference'?'Afwijking':
-    review.status==='missing_report'?'Rapport ontbreekt':rateNeedsAttention?'Tarief controleren':
+    review.status==='missing_report'?'Rapport ontbreekt':priorInvoiceExists?'Eerder gefactureerd':
+    rateNeedsAttention?'Tarief controleren':
     review.status==='match'?'Uren & tarief kloppen':'Controle nodig';
    const expandedNow=expanded===inv.id;
-   return <section key={inv.id} className="card invoiceApprovalCard invoiceApprovalCompact">
+   return <section key={inv.id} id={'invoice-'+inv.id}
+        className={'card invoiceApprovalCard invoiceApprovalCompact '+(highlightedInvoiceId===inv.id?'invoiceFocused':'')}>
     <button className="invoiceCompactToggle" type="button" aria-expanded={expandedNow}
      aria-controls={expandedNow?'invoice-details-'+inv.id:undefined} onClick={()=>toggleInvoice(inv.id)}>
      <span className="invoiceCompactIdentity"><strong>{inv.name}</strong>
@@ -166,6 +169,10 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve')}>
       {saving===inv.id?'Verwerken…':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
      </button>}
+     {canManage&&['received','in_review'].includes(inv.status)&&!canDecline&&
+      <span className="invoiceApprovalInlineReason" title="Na een eerste akkoord kan alleen de andere ingestelde goedkeurder afkeuren.">
+       Alleen de tweede goedkeurder kan afkeuren
+      </span>}
      {canDecline&&<div className="invoiceDeclineActions">
       {selected===inv.id
        ?<button className="button secondary" type="button" disabled={Boolean(saving)}
@@ -181,17 +188,16 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     {canDecline&&selected===inv.id&&<div className="invoiceApprovalCorrection">
      <strong>{decision==='reject'?'Factuur afkeuren':'Correctie aanvragen bij de bartender'}</strong>
      <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Waarom keur je deze factuur af?':'Wat moet de bartender aanpassen?'}</label>
-     <textarea id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
+     <textarea autoFocus minLength={8} id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
       onChange={e=>setReason(e.target.value)}
       placeholder={decision==='reject'?'Korte reden voor de administratie':'Welke uren, tarieven of onkosten moeten worden gecorrigeerd?'}/>
      <div className="invoiceApprovalCorrectionFoot">
-      <small>{decision==='reject'?'Archiveren zonder e-mail; eventuele eerste goedkeuring vervalt.':'De bartender krijgt een correctiemail; de eerdere goedkeuring vervalt.'}</small>
+      <small>{reason.trim().length<8?'Vul minimaal 8 tekens in om te bevestigen. ':
+       decision==='reject'?'Archiveren zonder e-mail; eventueel eerste akkoord vervalt.':
+       'De bartender krijgt een correctiemail; het eerdere akkoord vervalt.'}</small>
       <button className={decision==='reject'?'button secondary':'button orange'} type="button"
        disabled={Boolean(saving)||reason.trim().length<8}
-       onClick={()=>{
-        if(decision==='reject'&&!window.confirm('Factuur afkeuren en niet doorsturen naar de boekhouding?'))return;
-        void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()});
-       }}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
+       onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()})}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
      </div>
     </div>}
     </div>}

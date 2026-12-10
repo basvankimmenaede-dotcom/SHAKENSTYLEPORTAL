@@ -13,8 +13,8 @@ type ArchivedInvoice={
 };
 type ArchivedEmail={id:string;subject:string|null;sender:string|null;received_at:string|null;archive_reason:string|null;archived_at:string|null};
 const date=(value:string|null)=>value?new Date(value).toLocaleDateString('nl-NL'):'—';
-export default function InvoiceArchiveList({invoices,emails,comparisons,canManage}:{
- invoices:ArchivedInvoice[];emails:ArchivedEmail[];comparisons:Record<string,InvoiceCheck>;canManage:boolean;
+export default function InvoiceArchiveList({invoices,emails,comparisons,canManage,highlightedInvoiceId}:{
+ invoices:ArchivedInvoice[];emails:ArchivedEmail[];comparisons:Record<string,InvoiceCheck>;canManage:boolean;highlightedInvoiceId?:string|null;
 }){
  const router=useRouter();
  const [busy,setBusy]=useState<string|null>(null);
@@ -35,7 +35,8 @@ export default function InvoiceArchiveList({invoices,emails,comparisons,canManag
  return <div className="invoiceArchiveList">
   {error&&<p className="invoiceReviewMessage error" role="alert">{error}</p>}
   {!invoices.length&&!emails.length&&<div className="notice">Geen documenten in het archief voor deze selectie.</div>}
-  {invoices.map(inv=>{const rejected=inv.status==='rejected';return <details className="invoiceArchiveEntry" key={inv.id}>
+  {invoices.map(inv=>{const rejected=inv.status==='rejected';return <details id={'invoice-'+inv.id} open={highlightedInvoiceId===inv.id}
+       className={'invoiceArchiveEntry '+(highlightedInvoiceId===inv.id?'invoiceFocused':'')} key={inv.id}>
    <summary>
     <span className="invoiceArchiveFile"><FileText size={18}/><span><strong>{inv.name} · {inv.invoice_number}</strong>
      <small>{(inv.project_numbers||[]).map(n=>'#'+n).join(' · ')||(inv.supplier_id?'Algemene kosten':'Projectnummer niet vastgelegd')}</small></span></span>
@@ -47,7 +48,7 @@ export default function InvoiceArchiveList({invoices,emails,comparisons,canManag
    <div className="invoiceArchiveEntryDetail">
     {rejected?<><p>Factuur afgekeurd, niet doorgestuurd en eventueel eerste akkoord ingetrokken.</p>
      <p><strong>Reden:</strong> {inv.correction_reason||'Geen reden geregistreerd.'}</p></>:
-     <p>Goedgekeurd door twee accounts en verzonden via SMTP naar {inv.forward_to||'het boekhoudadres'} op {date(inv.forwarded_at)}. Ontvangst door de boekhouding is niet afzonderlijk bevestigd.</p>}
+     <p>Goedgekeurd door twee accounts en verzonden via SMTP naar {inv.forward_to||'het boekhoudadres'} op {date(inv.forwarded_at)}. Ontvangst door de boekhouding is niet afzonderlijk bevestigd. Deze factuur kun je hier niet meer afkeuren; eventuele correcties lopen via de administratie.</p>}
     {inv.extraction_id&&<a className="button secondary" href={'/api/crew/admin/invoice-extraction/'+inv.extraction_id+'/pdf'}
       target="_blank" rel="noopener noreferrer">Originele PDF bekijken</a>}
     {canManage&&inv.supplier_id&&!rejected&&<a className="button secondary"

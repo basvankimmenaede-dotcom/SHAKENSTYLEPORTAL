@@ -7092,3 +7092,19 @@ table td{font-size:12px}
 .invoiceProjectHoursRow>strong{font-size:11px}
 .invoiceProjectHoursRow label span{font-size:10px}
 @media(max-width:850px){.invoiceProjectHoursRow{grid-template-columns:1fr 1fr}.invoiceProjectHoursRow>strong{grid-column:1/-1}.invoiceProjectHoursRow label{min-width:0}}
+
+
+/* Invoice duplicate information: clear and compact even in long inbox lists. */
+.invoiceDuplicateNotice{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;padding:9px 12px;border:1px solid #e8c89c;border-radius:9px;background:#fff9f1;color:#503b2d}
+.invoiceDuplicateNotice>div:first-child{display:grid;gap:3px;min-width:190px;flex:1}
+.invoiceDuplicateNotice strong{font-size:12px}
+.invoiceDuplicateNotice span{font-size:11px;color:#84674e;line-height:1.4}
+.invoiceDuplicateActions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.invoiceDuplicateActions .button{width:auto;min-height:32px;height:auto;padding:7px 10px;font-size:11px;white-space:nowrap}
+.invoicePreviousClaims{display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap;border-top:1px solid #f1e7df;padding:8px 12px;font-size:11px;background:#fffcf8;color:#705b4a}
+.invoicePreviousClaims strong{font-weight:720}
+.invoicePreviousClaims a{color:#a65525;font-weight:700;text-decoration:underline;text-underline-offset:2px}
+.invoicePreviousWarning{color:#b03b24;font-weight:750}
+.invoiceFocused{scroll-margin-top:85px;outline:2px solid #ed995b;outline-offset:2px}
+.invoiceReviewMessage a{display:inline-block;margin-left:10px;font-weight:700;text-decoration:underline}
+@media(max-width:650px){.invoiceDuplicateNotice{align-items:flex-start}.invoiceDuplicateActions{width:100%}.invoiceDuplicateActions .button{flex:1;white-space:normal}}
