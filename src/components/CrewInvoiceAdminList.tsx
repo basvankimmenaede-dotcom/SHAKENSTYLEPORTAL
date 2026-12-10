@@ -118,7 +118,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       <p><span>Project: </span>{(inv.project_numbers||[]).length?(inv.project_numbers||[]).map(n=>'#'+n).join(' · '):'Geen project gekoppeld · algemene bedrijfskosten'}</p>
       <small>Controleer het bedrag, de factuurregels en eventueel de bestelling met de originele PDF. Voor leveranciers is geen shiftrapport vereist.</small>
      </div>:<InvoiceShiftComparison comparison={review}/>}
-    {canEdit&&(editId===inv.id?<div className="invoiceProjectEditor">
+    {canEdit&&editId===inv.id&&<div className="invoiceProjectEditor">
       <strong>Projectgegevens controleren</strong>
       <label><span>Projectnummer(s)</span><input className="input" value={editProjects}
        onChange={e=>setEditProjects(e.target.value)} placeholder="Bijv. 11057, 11059"/></label>
@@ -139,9 +139,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
          expenses_amount:editLines[project_number]?.expenses_amount||null
         }))})}>Projectgegevens opslaan</button>
        <button className="button secondary" type="button" onClick={()=>setEditId(null)}>Annuleren</button></div>
-     </div>:<div className="invoiceProjectEditTrigger">
-      <button className="button secondary" type="button" onClick={()=>startEdit(inv)}>Projectnummer / uren aanpassen</button>
-     </div>)}
+     </div>}
     <div className="invoiceApprovalSteps">
      {approverIds.filter(Boolean).map((id,i)=>{
       const completed=first===id||second===id;
@@ -155,11 +153,12 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     {approved&&<p className="invoiceApprovalForward"><MailCheck size={16}/> PDF doorgestuurd naar {inv.forward_to}.</p>}
     <div className="invoiceApprovalActions">
      {inv.extraction_id&&<button className="button secondary" type="button" onClick={()=>setPreview({id:inv.extraction_id!,number:inv.invoice_number})}>PDF bekijken</button>}
+     {canEdit&&editId!==inv.id&&<button className="button secondary" type="button" onClick={()=>startEdit(inv)}>Gegevens aanpassen</button>}
      {supplierInvoice&&canManage&&<Link className="button secondary"
       href={inv.billing_item_id?'/planning/billing':'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)}>
       {inv.billing_item_id?'Gekoppeld aan facturatie':'Koppelen aan handmatige factuur'}
      </Link>}
-     {allowed&&shiftHoursBlock&&<p className="invoiceApprovalWarning"><AlertTriangle size={17}/> {shiftHoursBlock}</p>}
+     {allowed&&shiftHoursBlock&&<span className="invoiceApprovalInlineReason" title={shiftHoursBlock}><AlertTriangle size={14}/><span>{shiftHoursBlock}</span></span>}
      {allowed&&<button className="button orange" type="button" disabled={Boolean(saving)||Boolean(shiftHoursBlock)}
       onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve')}>
       {saving===inv.id?'Verwerken…':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
