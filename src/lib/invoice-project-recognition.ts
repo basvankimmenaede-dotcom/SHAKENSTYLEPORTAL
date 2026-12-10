@@ -140,6 +140,23 @@ function findInvoicedHourRows(lines:string[],confirmedProjects:string[]):Invoice
    description:nearby.join(' ').slice(0,180)
   });
  }
+ // Some software invoices use a complete single-line item:
+ // "6,5 uur 11071 | Catering € 40,00 € 260,00" without clock times.
+ // Trust only a clearly hourly unit + a verified project + consistent arithmetic.
+ for(let i=header+1;i<end;i++){
+  if(found.some(item=>item.line===i))continue;
+  const row=lines[i];
+  const m=row.match(/^\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:u(?:ur|ren)?|hours?|hrs?)\b\s+(.+?)\s+€\s*(\d{1,5}(?:[.,]\d{1,2})?)\s+€\s*(\d{1,7}(?:[.,]\d{1,2})?)\s*$/i);
+  if(!m)continue;
+  const qty=asHours(m[1]),rate=euroNumber(m[3]),amount=euroNumber(m[4]);
+  if(qty===null||qty<=0||qty>24||rate===null||rate<=0||rate>1000||amount===null)continue;
+  if(Math.abs(qty*rate-amount)>0.03)continue;
+  const description=m[2].trim();
+  if(!/\b(?:bartend\w*|cocktail\w*|catering|bar\s*service|horeca|dienst\w*|service\w*|gewerkt)\b/i.test(description))continue;
+  const ref=description.match(/^(?:project(?:nummer)?\s*[:#-]?\s*)?(\d{4,8})(?=\s*(?:[|:;\-]|$))/i)?.[1];
+  if(!ref||!verified.has(ref))continue;
+  found.push({line:i,hours:qty,projectNumber:ref,description:description.slice(0,180)});
+ }
  return found;
 }
 
@@ -195,6 +212,15 @@ export function recognizeInvoiceProjects(text:string,filename:string,knownNumber
   linesOut.push({project_number:n,work_hours,travel_hours,expenses_amount,source:'pdf_text',evidence});
  }
  const unassigned=billedRows.filter(item=>item.projectNumber===null);
+ // A one-piece service item ("1x") and a time window do not establish paid hours:
+ // travel, breaks and a fixed-price service may be included. Surface it for review.
+ for(const n of sorted){
+  const hasWorkHours=linesOut.find(item=>item.project_number===n)?.work_hours!==null;
+  if(hasWorkHours)continue;
+  const hits=lines.filter(line=>inText(line,n));
+  const serviceRows=hits.filter(line=>/\b1\s*x\b/i.test(line)&&timeRangePattern.test(line));
+  if(serviceRows.length)notes.push('Project '+n+': diensttijd gevonden bij 1x-regel. Controleer gewerkte uren; 1x is geen uur.');
+ }
  if(unassigned.length)notes.push('Factuurregel(s) zonder bevestigd projectnummer: '+
   unassigned.map(item=>String(item.hours).replace('.',',')+' uur – '+item.description).join('; ')+
   '. Wijs deze uren handmatig toe aan het juiste project voordat je koppelt.');

@@ -427,3 +427,33 @@ test('Invoice overview has its own manual synchronization, separate from setting
  assert.match(route,/permissionAtLeast\(permission,'manage'\)/);
  assert.match(route,/Ongeldige herkomst/);
 });
+
+
+test('Project-aware hourly row is read without a clock when units and arithmetic agree',()=>{
+ const source=[
+  'Aantal Beschrijving Bedrag excl. btw',
+  '6,5 uur 11071 | Catering bartender € 40,00 € 260,00',
+  'Totaalbedrag excl. btw € 260,00'
+ ].join('\n');
+ const parsed=recognizeInvoiceProjects(source,'invoice.pdf',['11071']);
+ assert.equal(parsed.lines[0].work_hours,6.5);
+ assert.equal(parsed.lines[0].source,'pdf_text');
+});
+test('Do not infer work hours from fixed-price 1x service with a time window',()=>{
+ const source=[
+  'Omschrijving Bedrag Totaal Btw',
+  '1x 11071 | 29.10 | Catering 12:00-15:00 € 120,00 € 120,00 0%',
+  'Totaal € 120,00'
+ ].join('\n');
+ const parsed=recognizeInvoiceProjects(source,'2026-0027.pdf',['11071']);
+ assert.equal(parsed.lines[0].work_hours,null);
+ assert.match(parsed.notes.join(' '),/1x is geen uur/);
+});
+test('An hourly quantity is rejected if its price or project cannot be verified',()=>{
+ const malformed=['Aantal Beschrijving Bedrag','6,5 uur 11071 | Catering bartender € 40,00 € 280,00',
+  'Totaalbedrag excl. btw € 280,00'].join('\n');
+ const withoutProject=['Aantal Beschrijving Bedrag','6,5 uur onbekend | Catering bartender € 40,00 € 260,00',
+  'Totaalbedrag excl. btw € 260,00'].join('\n');
+ assert.equal(recognizeInvoiceProjects(malformed,'invoice.pdf',['11071']).lines[0].work_hours,null);
+ assert.equal(recognizeInvoiceProjects(withoutProject,'invoice.pdf',['11071']).lines.length,0);
+});
