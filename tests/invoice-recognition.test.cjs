@@ -691,7 +691,7 @@ test('Already invoiced hours: same bartender, same project, same shift triggers 
  const check=crewRateCheck({otherInvoices});
  assert.equal(check.projects[0].previousInvoiceClaims.length,1);
  assert.equal(check.projects[0].cumulativeOverbilledHours,7.25);
- assert.match(crewInvoiceHoursBlockReason(check),/al eerder gefactureerd/);
+ assert.match(crewInvoiceHoursBlockReason(check),/gezamenlijke factuururen/);
 });
 test('Different bartender on the same project is NOT considered an invoice duplicate',()=>{
  const otherInvoices=[{
