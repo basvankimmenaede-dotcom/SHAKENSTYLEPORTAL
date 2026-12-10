@@ -111,8 +111,16 @@ function invoiceAmount(lines:string[]):{value:number|null;confidence:number}{
  return {value:null,confidence:0};
 }
 function supplierFromLines(lines:string[]):{value:string|null;confidence:number}{
+ // "Van:" on a separate line identifies the issuer, not the party receiving the invoice.
+ for(let i=0;i<Math.min(lines.length-1,60);i++){
+  if(!/^(?:van|from|afzender|leverancier|supplier|vendor)\s*:\s*$/i.test(lines[i]))continue;
+  const candidate=lines[i+1].trim();
+  if(candidate.length>=4&&candidate.length<=140&&!/^SHAKE\s*'?N?\s*STYLE\b/i.test(candidate)
+   &&!/^(?:factuur|invoice|datum|date|kvk|iban)\b/i.test(candidate))
+   return {value:candidate,confidence:0.88};
+ }
  // Explicit labels take priority. Never assume the addressee is the supplier.
- const labeled=/(?:leverancier|afzender|supplier|vendor|verkoper|uitgegeven\s*door|issued\s*by|from)\s*[:\-]\s*(.+)$/i;
+ const labeled=/^(?:leverancier|afzender|supplier|vendor|verkoper|uitgegeven\s*door|issued\s*by|from|van)\s*[:\-]\s*(.+)$/i;
  for(const line of lines.slice(0,60)){
   const named=line.match(labeled)?.[1]?.trim();
   if(named&&named.length>=4&&named.length<=140&&!/^SHAKE\s*'?N?\s*STYLE\b/i.test(named))
