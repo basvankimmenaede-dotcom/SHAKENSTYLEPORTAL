@@ -8,6 +8,12 @@ export type InvoiceAssignment={id:string;crew_member_id:string;rentman_project_i
 export type InvoiceShiftReport={assignment_id:string;work_started_at:string;work_ended_at:string;break_minutes:number|null;travel_minutes:number|null;expenses_amount:number|string|null;status:string};
 export type InvoiceBillingItem={rentman_project_id:number;status:string;id:string};
 export type CrewRateAgreement={crew_member_id:string;valid_from:string;hourly_rate_eur:number|string};
+export type OtherCrewInvoice={
+ id:string;crew_member_id:string;invoice_number:string;status:string;project_lines:InvoiceProjectLine[];
+};
+export type PreviousInvoiceClaim={
+ invoiceId:string;invoiceNumber:string;status:string;workHours:number|null;
+};
 export type ProjectCheck={
  projectNumber:string;projectId:number|null;projectName:string|null;
  status:'match'|'difference'|'missing_report'|'missing_assignment'|'unverified'|'unknown_project';
@@ -17,6 +23,9 @@ export type ProjectCheck={
  billingStatus:string|null;billingItemId:string|null;note:string;
  agreedHourlyRate?:number|null;invoicedHourlyRate?:number|null;hourlyRateDifference?:number|null;
  rateStatus?:'match'|'difference'|'not_registered'|'missing_invoice_rate'|'variable'|'not_checked';
+ previousInvoiceClaims?:PreviousInvoiceClaim[];
+ totalSubmittedHours?:number|null;
+ cumulativeOverbilledHours?:number|null;
 };
 export type InvoiceCheck={status:'match'|'difference'|'missing_report'|'unverified';projects:ProjectCheck[]};
 const two=(value:number)=>Math.round(value*100)/100;
@@ -28,6 +37,7 @@ export function compareInvoiceToShiftReports(input:{
  crewMemberId:string;projectNumbers:string[];projectLines:InvoiceProjectLine[];
  catalog:InvoiceProjectRef[];assignments:InvoiceAssignment[];
  reports:InvoiceShiftReport[];billing:InvoiceBillingItem[];agreements?:CrewRateAgreement[];
+ currentInvoiceId?:string;otherInvoices?:OtherCrewInvoice[];
 }):InvoiceCheck{
  const {crewMemberId,projectNumbers,projectLines,catalog,assignments,reports,billing}=input;
  const directory=new Map(catalog.map(p=>[p.project_number,p]));
@@ -43,9 +53,22 @@ export function compareInvoiceToShiftReports(input:{
   const travel=two(actualReports.reduce((sum,r)=>sum+Number(r.travel_minutes||0)/60,0));
   const expenses=two(actualReports.reduce((sum,r)=>sum+Number(r.expenses_amount||0),0));
   const invoiceHours=line?.work_hours??null,travelClaim=line?.travel_hours??null,expensesClaim=line?.expenses_amount??null;
+  // Same bartender + same project, never a different bartender on the same job.
+  const previousInvoiceClaims:PreviousInvoiceClaim[]=(input.otherInvoices||[])
+   .filter(i=>i.id!==input.currentInvoiceId&&i.crew_member_id===crewMemberId
+    &&['received','in_review','correction_needed','correction_sending','approved'].includes(i.status))
+   .flatMap(i=>(i.project_lines||[])
+     .filter(l=>l.project_number===n)
+     .map(l=>({invoiceId:i.id,invoiceNumber:i.invoice_number,status:i.status,workHours:l.work_hours??null})));
+  const allKnown=invoiceHours!==null&&previousInvoiceClaims.every(item=>item.workHours!==null);
+  const cumulativeHours=allKnown?two(invoiceHours+previousInvoiceClaims.reduce((sum,item)=>sum+Number(item.workHours||0),0)):null;
   // An incomplete set of submitted reports cannot establish a monetary or hourly deviation.
   const completeReports=assignmentsForProject.length>0&&actualReports.length===assignmentsForProject.length;
   const hoursDiff=!completeReports||invoiceHours===null?null:two(invoiceHours-worked);
+  // A repeat invoice may individually match the report, while the combined
+  // billed hours exceed what the bartender actually reported on that project.
+  const cumulativeOverbilledHours=completeReports&&cumulativeHours!==null&&previousInvoiceClaims.length
+   ?Math.max(0,two(cumulativeHours-worked)):null;
   const travelDiff=!completeReports||travelClaim===null?null:two(travelClaim-travel);
   const expensesDiff=!completeReports||expensesClaim===null?null:two(expensesClaim-expenses);
   // Rates are selected by each scheduled workday, not by the invoice issue date.
@@ -79,6 +102,8 @@ export function compareInvoiceToShiftReports(input:{
   else if(actualReports.length<assignmentsForProject.length){status='missing_report';note='Er ontbreken '+(assignmentsForProject.length-actualReports.length)+' shiftrapport(en). Geplande uren zijn geen bewijs van gewerkte uren.';}
   else if((hoursDiff!==null&&Math.abs(hoursDiff)>0.05)||(travelDiff!==null&&Math.abs(travelDiff)>0.05)||(expensesDiff!==null&&Math.abs(expensesDiff)>0.01)){
    status='difference';note='De opgegeven uren of onkosten verschillen van de ingediende shiftrapporten.';
+  }else if(cumulativeOverbilledHours!==null&&cumulativeOverbilledHours>0.05){
+   status='difference';note='De gezamenlijke uren van meerdere facturen overtreffen de ingediende shiftrapporten.';
   }else if(rateStatus==='difference'){
    status='difference';note='Het gefactureerde uurtarief wijkt af van de afspraak in de crewadministratie.';
   }else if(hoursDiff!==null&&travelDiff!==null&&expensesDiff!==null){
@@ -93,7 +118,8 @@ export function compareInvoiceToShiftReports(input:{
    reportedTravelHours:travel,invoicedTravelHours:travelClaim,travelDifferenceHours:travelDiff,
    reportedExpenses:expenses,invoicedExpenses:expensesClaim,expensesDifference:expensesDiff,
    billingStatus:queueItem?.status??null,billingItemId:queueItem?.id??null,note,
-   agreedHourlyRate:agreedRate,invoicedHourlyRate:invoiceRate,hourlyRateDifference,rateStatus
+   agreedHourlyRate:agreedRate,invoicedHourlyRate:invoiceRate,hourlyRateDifference,rateStatus,
+   previousInvoiceClaims,totalSubmittedHours:cumulativeHours,cumulativeOverbilledHours
   });
  }
  const status=checks.some(c=>c.status==='difference'||c.status==='missing_assignment')?'difference':
@@ -119,6 +145,10 @@ export function crewInvoiceHoursBlockReason(check:InvoiceCheck):string|null{
   if(Math.abs(p.differenceHours)>0.05)
    return 'De factuururen voor #'+p.projectNumber+' wijken af van het shiftrapport ('+
     p.invoicedHours+' uur tegenover '+p.reportedHours+' uur). Vraag een correctie aan.';
+  if(p.cumulativeOverbilledHours!==null&&p.cumulativeOverbilledHours!==undefined
+     &&p.cumulativeOverbilledHours>0.05)
+   return 'Op project #'+p.projectNumber+' is door deze bartender al eerder gefactureerd. Samen '+
+    p.totalSubmittedHours+' uur tegenover '+p.reportedHours+' uur in shiftrapporten; mogelijke dubbeltelling.';
   if(p.rateStatus==='not_registered')
    return 'Geen afgesproken uurtarief gevonden voor project #'+p.projectNumber+'. Vul dit in bij Crewadministratie.';
   if(p.rateStatus==='variable')
