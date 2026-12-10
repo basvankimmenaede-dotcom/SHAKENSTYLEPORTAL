@@ -12,7 +12,7 @@ type Extraction={
  invoice_number:string|null;invoice_date:string|null;total_amount:number|null;supplier_name:string|null;
  suggested_crew_member_id:string|null;match_strength:string|null;match_reason:string|null;extraction_notes:string|null;linked_invoice_id:string|null;
  processing_provider:string|null;processed_at:string|null;
- project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;travel_hours:number|null;expenses_amount:number|null}[];
+ project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
 };
 type Member={id:string;full_name:string;company_name:string|null;company_alias:string|null;invoice_email:string|null;email:string|null;rentman_email:string|null;login_email_override:string|null};
 function displayDate(date:string|null){return date?new Date(date).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}):'Onbekend';}
@@ -34,17 +34,18 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
  const [invoiceDate,setInvoiceDate]=useState(item.invoice_date||'');
  const [totalAmount,setTotalAmount]=useState(item.total_amount===null?'':String(item.total_amount));
  const [projectText,setProjectText]=useState((item.project_numbers||[]).join(', '));
- const [projectLines,setProjectLines]=useState<Record<string,{work_hours:string;travel_hours:string;expenses_amount:string}>>(
+ const [projectLines,setProjectLines]=useState<Record<string,{work_hours:string;hourly_rate:string;travel_hours:string;expenses_amount:string}>>(
   Object.fromEntries((item.project_lines||[]).map(line=>[line.project_number,{
    work_hours:line.work_hours===null?'':String(line.work_hours),
+   hourly_rate:line.hourly_rate==null?'':String(line.hourly_rate),
    travel_hours:line.travel_hours===null?'':String(line.travel_hours),
    expenses_amount:line.expenses_amount===null?'':String(line.expenses_amount)
   }]))
  );
  const projectNumbers=[...new Set(projectText.split(/[;,\s]+/).map(n=>n.trim()).filter(Boolean))].slice(0,15);
  const projectFormatValid=projectNumbers.every(n=>/^\d{4,8}$/.test(n));
- const changeProjectLine=(number:string,key:'work_hours'|'travel_hours'|'expenses_amount',value:string)=>
-  setProjectLines(previous=>({...previous,[number]:{...(previous[number]||{work_hours:'',travel_hours:'',expenses_amount:''}),[key]:value}}));
+ const changeProjectLine=(number:string,key:'work_hours'|'hourly_rate'|'travel_hours'|'expenses_amount',value:string)=>
+  setProjectLines(previous=>({...previous,[number]:{...(previous[number]||{work_hours:'',hourly_rate:'',travel_hours:'',expenses_amount:''}),[key]:value}}));
  const linked=item.status==='linked';
  // Incoming PDF review stays compact; unmatched crew can be selected on demand.
  const [editing,setEditing]=useState(false);
@@ -129,6 +130,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
         <strong>#{number}</strong>
         {([
           ['work_hours','Gewerkte uren'],
+          ['hourly_rate','Uurtarief (€)'],
           ['travel_hours','Reisuren'],
           ['expenses_amount','Onkosten (€)']
          ] as const).map(([key,label])=><label key={key}><span>{label}</span>
@@ -155,6 +157,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       onClick={()=>run(item.message_id,{action:'link',extractionId:item.id,partyType,memberId,supplierId,costCategory:category,invoiceNumber:invoiceNumber.trim(),invoiceDate,totalAmount:Number(totalAmount),
        projectNumbers,projectLines:partyType==='crew'?projectNumbers.map(project_number=>({
         project_number,work_hours:projectLines[project_number]?.work_hours||null,
+        hourly_rate:projectLines[project_number]?.hourly_rate||null,
         travel_hours:projectLines[project_number]?.travel_hours||null,
         expenses_amount:projectLines[project_number]?.expenses_amount||null
        })):[]})}>

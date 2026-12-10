@@ -32,10 +32,10 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  const val=(x:unknown)=>x===null||x===undefined||x===''?null:Number(x);
  const lines=numbers.map(n=>{
   const rawLine=items.find((v:Record<string,unknown>)=>v.project_number===n)||{};
-  return {project_number:n,work_hours:val(rawLine.work_hours),travel_hours:val(rawLine.travel_hours),
+  return {project_number:n,work_hours:val(rawLine.work_hours),hourly_rate:val(rawLine.hourly_rate),travel_hours:val(rawLine.travel_hours),
    expenses_amount:val(rawLine.expenses_amount),source:'manual',evidence:null};
  });
- if(lines.some(item=>[item.work_hours,item.travel_hours,item.expenses_amount].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100000))))
+ if(lines.some(item=>[item.work_hours,item.hourly_rate,item.travel_hours,item.expenses_amount].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100000)))||lines.some(item=>item.hourly_rate!==null&&item.hourly_rate>999))
   return NextResponse.json({error:'Controleer de uren en onkosten.'},{status:400});
  const db=createAdminClient();
  const {data:invoice,error:loadError}=await db.from('crew_invoices')
