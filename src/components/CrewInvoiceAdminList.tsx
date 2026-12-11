@@ -59,6 +59,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  const toggleInvoice=(id:string)=>{
   setExpanded(current=>current===id?null:id);
   setSelected(null);setEditId(null);setReason('');
+  setManualApprovalId(null);setManualConfirmed(false);setManualNote('');
  };
  const labels:Record<string,string>={
   received:'Ontvangen',in_review:'In behandeling',correction_sending:'Correctiemail controleren',
@@ -106,9 +107,15 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const canEdit=canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
    const rateNeedsAttention=review.projects.some(p=>p.rateStatus&&p.rateStatus!=='match'&&p.rateStatus!=='not_checked');
    const priorInvoiceExists=review.projects.some(p=>Boolean(p.previousInvoiceClaims?.length));
-   const needsAttention=!supplierInvoice&&(['difference','missing_report'].includes(review.status)||rateNeedsAttention||priorInvoiceExists);
-   const comparisonLabel=supplierInvoice?'Leverancier':review.status==='difference'?'Afwijking':
-    review.status==='missing_report'?'Rapport ontbreekt':priorInvoiceExists?'Eerder gefactureerd':
+   const provenDifference=review.projects.some(p=>p.rateStatus==='difference'
+    ||(p.cumulativeOverbilledHours||0)>0.05
+    ||(p.status==='difference'&&p.plannedShifts>0&&p.submittedShifts>=p.plannedShifts));
+   const missingEvidence=review.projects.some(p=>p.status==='missing_assignment'
+    ||p.status==='missing_report'||p.projectId===null
+    ||p.rateStatus==='not_registered'||p.rateStatus==='missing_invoice_rate');
+   const needsAttention=!supplierInvoice&&(provenDifference||missingEvidence||rateNeedsAttention||priorInvoiceExists);
+   const comparisonLabel=supplierInvoice?'Leverancier':provenDifference?'Afwijking':
+    missingEvidence?'Rapport / tarief ontbreekt':priorInvoiceExists?'Eerder gefactureerd':
     rateNeedsAttention?'Tarief controleren':
     review.status==='match'?'Uren & tarief kloppen':'Controle nodig';
    const expandedNow=expanded===inv.id;
@@ -122,8 +129,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      <span className="invoiceCompactAmount">{inv.total_amount===null?'Bedrag onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</span>
      <span className="invoiceCompactFlags">
       <span className={'invoiceCompactComparison '+(
-     review.status==='difference'||review.projects.some(p=>p.rateStatus==='difference'||(p.cumulativeOverbilledHours||0)>0.05)
-      ?'danger':needsAttention?'attention':review.status==='match'?'match':'')}>{comparisonLabel}</span>
+     provenDifference?'danger':needsAttention?'attention':review.status==='match'?'match':'')}>{comparisonLabel}</span>
       <span className="invoiceCompactProgress">{second?'2/2 akkoord':first?'1/2 akkoord':'0/2 akkoord'}</span>
       {(forwarding||inv.status==='correction_sending'||inv.status==='correction_needed')&&
        <span className="invoiceCompactState">{forwarding?'Verzending controleren':labels[inv.status]}</span>}

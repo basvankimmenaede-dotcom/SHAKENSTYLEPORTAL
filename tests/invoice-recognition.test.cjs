@@ -985,3 +985,10 @@ test('Approver explicitly confirms missing report exemption and API logs each ap
  assert.match(api,/logEvent\(id,user\.id,'first_approved'/);
  assert.match(api,/logEvent\(id,user\.id,'second_approved'/);
 });
+
+test('Missing crew portal assignments are caution, not a proven hours discrepancy',()=>{
+ const s=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ assert.match(s,/p\.status==='difference'&&p\.plannedShifts>0&&p\.submittedShifts>=p\.plannedShifts/);
+ assert.match(s,/missingEvidence\?'Rapport \/ tarief ontbreekt'/);
+ assert.match(s,/provenDifference\?'danger':needsAttention\?'attention'/);
+});
