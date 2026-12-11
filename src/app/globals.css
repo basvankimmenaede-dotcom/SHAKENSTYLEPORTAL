@@ -7127,3 +7127,20 @@ table td{font-size:12px}
 .invoiceDecisionOverlay .invoiceApprovalCorrectionFoot{display:grid;gap:10px}
 .invoiceDecisionButtons{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}
 .invoiceDecisionButtons .button{width:auto;min-height:35px;padding:8px 14px}
+
+/* Compact financial evidence from readable invoice PDFs, separate from shift approvals. */
+.invoiceAuditCompact{border:1px solid #e8dfd7;border-radius:10px;padding:10px 13px;display:grid;gap:8px;background:#fff;margin-top:8px}
+.invoiceAuditHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px}
+.invoiceAuditHeader strong{font-weight:750}
+.invoiceAuditOkay,.invoiceAuditPending{font-size:11px;font-weight:750}
+.invoiceAuditOkay{color:#267446}.invoiceAuditPending{color:#aa612b}
+.invoiceAuditRows{display:grid;gap:0}
+.invoiceAuditRow{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid #f1ece7;padding:6px 0;font-size:11px}
+.invoiceAuditRow>span{display:grid;gap:2px;min-width:0}
+.invoiceAuditRow small,.invoiceAuditDisclaimer{font-size:10px;color:#8a7f75}
+.invoiceAuditRow>strong{white-space:nowrap;font-size:11px}
+.invoiceAuditTotals{display:flex;gap:7px 17px;flex-wrap:wrap;border-top:1px solid #e8dfd7;padding-top:7px;font-size:11px}
+.invoiceAuditTotals span{display:inline-flex;gap:5px}
+.invoiceAuditShift{display:grid;gap:3px;padding:8px 10px;background:#fff8f1;border-radius:7px;font-size:11px}
+.invoiceAuditShift>span,.invoiceAuditShift>small{font-size:10px;color:#755842}
+.invoiceAuditWarning{color:#a44925;font-size:11px;margin:0}

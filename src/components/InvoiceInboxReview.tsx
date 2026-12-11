@@ -2,6 +2,8 @@
 import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
+import type {InvoiceLineAudit} from '@/lib/invoice-line-audit';
+import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
 import {FileText,RefreshCw,AlertCircle,Link2} from 'lucide-react';
 import InvoiceAttachmentDecision,{type AttachmentReview} from './InvoiceAttachmentDecision';
 import {INVOICE_SUPPLIER_CATEGORIES,INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory,type InvoiceSupplier} from '@/lib/invoice-suppliers';
@@ -14,6 +16,8 @@ type Extraction={
  suggested_crew_member_id:string|null;match_strength:string|null;match_reason:string|null;extraction_notes:string|null;linked_invoice_id:string|null;
  processing_provider:string|null;processed_at:string|null;
  project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
+ audit?:InvoiceLineAudit|null;
+ preview_comparison?:InvoiceCheck|null;
  existing_invoice?:{id:string;invoice_number:string;status:string;invoice_date:string|null;total_amount:number|null;
   name:string;project_numbers:string[];exact_match:boolean}|null;
 };
@@ -23,6 +27,8 @@ function existingInvoiceUrl(inv:{id:string;invoice_number:string;status:string})
   '&invoice='+encodeURIComponent(inv.id)+'#invoice-'+inv.id;
 }
 type Member={id:string;full_name:string;company_name:string|null;company_alias:string|null;invoice_email:string|null;email:string|null;rentman_email:string|null;login_email_override:string|null};
+function auditEuro(amount:number|null){return amount===null?'—':amount.toLocaleString('nl-NL',{style:'currency',currency:'EUR'});}
+function auditQty(value:number){return value.toLocaleString('nl-NL',{maximumFractionDigits:2});}
 function displayDate(date:string|null){return date?new Date(date).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}):'Onbekend';}
 function statusLabel(status:string){
  return status==='linked'?'Gekoppeld':status==='extracted'?'Uitgelezen':status==='needs_review'?'Controle nodig':status==='failed'?'Uitlezen mislukt':status==='no_pdf'?'Geen PDF':status==='too_large'?'Te groot':'Ontvangen';
@@ -123,6 +129,39 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       onClick={()=>setEditing(value=>!value)}>{editing?'Velden sluiten':partyType==='crew'&&!memberId?'Bartender kiezen':'Gegevens aanpassen'}</button>}
     </div>
    </div>
+
+   {!linked&&item.audit&&item.audit.lines.length>0&&<div className="invoiceAuditCompact">
+    <div className="invoiceAuditHeader">
+     <strong>Automatische controle van factuurregels</strong>
+     <span className={item.audit.verifiedTotal?'invoiceAuditOkay':'invoiceAuditPending'}>
+      {item.audit.verifiedTotal?'Bedragen kloppen':'Nog niet volledig herkend'}</span>
+    </div>
+    <div className="invoiceAuditRows">
+     {item.audit.lines.map((line,i)=><div className="invoiceAuditRow" key={i}>
+      <span>{line.description}{line.projectNumber?' · #'+line.projectNumber:line.kind==='hours'?' · Project ontbreekt':''}
+       <small>{auditQty(line.quantity)} × {line.unitPrice===null?'tarief onbekend':auditEuro(line.unitPrice)}{line.vatRate===null?'':' · '+line.vatRate+'% btw'}</small>
+      </span>
+      <strong>{auditEuro(line.net)}</strong>
+     </div>)}
+    </div>
+    <div className="invoiceAuditTotals">
+     <span>Excl. btw <strong>{auditEuro(item.audit.net)}</strong></span>
+     <span>Btw <strong>{auditEuro(item.audit.vat)}</strong></span>
+     <span>Factuurtotaal <strong>{auditEuro(item.audit.gross)}</strong></span>
+    </div>
+    {item.audit.warnings.length>0&&<p className="invoiceAuditWarning">{item.audit.warnings.slice(0,3).join(' ')}</p>}
+    {item.preview_comparison?.projects.map(p=><div className="invoiceAuditShift" key={p.projectNumber}>
+     <strong>Shiftrapport · #{p.projectNumber}</strong>
+     <span>Factuur {p.invoicedHours===null?'uren niet herkend':auditQty(p.invoicedHours)+' uur'} ·
+      Rentman gepland {auditQty(p.plannedHours)} uur ·
+      {p.submittedShifts<p.plannedShifts?' '+(p.plannedShifts-p.submittedShifts)+' shiftrapport(en) ontbreken':
+       ' '+auditQty(p.reportedHours)+' uur gerapporteerd'}
+     </span>
+     {p.rateStatus==='not_registered'&&<small>Afgesproken tarief ontbreekt in Crewadministratie.</small>}
+     {p.rateStatus==='difference'&&<small>Uurtarief wijkt af: {auditEuro(p.invoicedHourlyRate??null)} tegenover {auditEuro(p.agreedHourlyRate??null)}.</small>}
+    </div>)}
+    <small className="invoiceAuditDisclaimer">Bedragen zijn uitsluitend rekenkundig gecontroleerd. De urenafspraak, bonnetjes en goedkeuring moeten apart worden bevestigd.</small>
+   </div>}
    {editing&&!linked&&<div className="invoiceQuickEditor">
    <div className="invoiceReviewFields">
     <label><span>Factuurnummer</span><input className="input" value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} maxLength={64} disabled={linked||!canManage}/></label>
