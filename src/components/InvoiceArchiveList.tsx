@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {FileText,Mail,ArchiveRestore} from 'lucide-react';
 import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
+import type {InvoiceLineAudit} from '@/lib/invoice-line-audit';
 import InvoiceShiftComparison from '@/components/InvoiceShiftComparison';
 type ArchivedInvoice={
  id:string;invoice_number:string;name:string;total_amount:number|null;billing_item_id:string|null;
@@ -10,6 +11,8 @@ type ArchivedInvoice={
  status:string;correction_reason:string|null;updated_at:string;
  forwarded_at:string|null;forward_to:string|null;extraction_id:string|null;
  project_numbers:string[];
+ project_lines?:{project_number:string;work_hours:number|null;hourly_rate?:number|null;expenses_amount:number|null}[];
+ audit?:InvoiceLineAudit|null;
 };
 type ArchivedEmail={id:string;subject:string|null;sender:string|null;received_at:string|null;archive_reason:string|null;archived_at:string|null};
 const date=(value:string|null)=>value?new Date(value).toLocaleDateString('nl-NL'):'—';
@@ -55,6 +58,27 @@ export default function InvoiceArchiveList({invoices,emails,comparisons,canManag
       href={inv.billing_item_id?'/planning/billing':'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)}>
       {inv.billing_item_id?'Gekoppeld aan facturatie':'Koppelen aan handmatige factuur'}
     </a>}
+    {inv.audit&&inv.audit.lines.length>0&&<div className="invoiceAuditCompact">
+     <div className="invoiceAuditHeader"><strong>Hercontrole originele PDF (bestaande boeking blijft ongewijzigd)</strong>
+      <span className={inv.audit.verifiedTotal?'invoiceAuditOkay':'invoiceAuditPending'}>
+       {inv.audit.verifiedTotal?'Bedragen kloppen':'Controle onvolledig'}</span>
+     </div>
+     <div className="invoiceAuditRows">{inv.audit.lines.map((line,i)=><div className="invoiceAuditRow" key={i}>
+      <span>{line.description}<small>{line.quantity.toLocaleString('nl-NL')} × {line.unitPrice===null?'tarief onbekend':line.unitPrice.toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</small></span>
+      <strong>{line.net.toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</strong>
+     </div>)}</div>
+     {inv.audit.workHours!==null&&inv.project_lines?.length===1
+      &&inv.project_lines[0].work_hours!==null
+      &&Math.abs(inv.project_lines[0].work_hours-inv.audit.workHours)>0.05
+      &&<p className="invoiceAuditWarning">LET OP: opgeslagen factuururen {inv.project_lines[0].work_hours} uur,
+       originele PDF {inv.audit.workHours} uur. Controleer de oorspronkelijke boeking.</p>}
+     <div className="invoiceAuditTotals">
+      <span>Excl. btw <strong>{inv.audit.net?.toLocaleString('nl-NL',{style:'currency',currency:'EUR'})||'—'}</strong></span>
+      <span>Btw <strong>{inv.audit.vat?.toLocaleString('nl-NL',{style:'currency',currency:'EUR'})||'—'}</strong></span>
+      <span>Incl. btw <strong>{inv.audit.gross?.toLocaleString('nl-NL',{style:'currency',currency:'EUR'})||'—'}</strong></span>
+     </div>
+     {inv.audit.warnings.length>0&&<p className="invoiceAuditWarning">{inv.audit.warnings.slice(0,2).join(' ')}</p>}
+    </div>}
     {comparisons[inv.id]&&comparisons[inv.id].projects.length>0&&<InvoiceShiftComparison comparison={comparisons[inv.id]}/>}
    </div>
   </details>;})}
