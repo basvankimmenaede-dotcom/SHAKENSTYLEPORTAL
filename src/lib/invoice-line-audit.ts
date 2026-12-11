@@ -80,6 +80,28 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
    }
   }
  }
+ // Description, overnight shift and quantity/rate/VAT/net can appear on separate lines.
+ // Bind only to a verified project number and a single numeric row in its own block.
+ const table=rows.findIndex(x=>/\baantal\b/i.test(x)&&/\b(?:omschrijving|beschrijving)\b/i.test(x));
+ if(table>=0){
+  const starts=rows.flatMap((row,i)=>i>table&&/^\d{4,8}\s*[|:;-]/.test(row)?[i]:[]);
+  for(const [index,start] of starts.entries()){
+   const project=relevantProject(rows[start],distinct);if(!project)continue;
+   if(items.some(item=>item.projectNumber===project))continue;
+   let end=starts[index+1]??Math.min(rows.length,start+8);
+   const stop=rows.findIndex((row,i)=>i>start&&i<end&&totalStart.test(row));if(stop>=0)end=stop;
+   const block=rows.slice(start,end),source=block.join(' ');
+   const time=source.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+   if(!time)continue;
+   const numeric=block.map(row=>row.match(/^\s*(\d{1,3}(?:[.,]\d{1,2})?)\s+€\s*(\d[\d.,]*)\s+(\d{1,2})\s*%\s+€?\s*(\d[\d.,]*)\s*$/)).filter(Boolean);
+   if(numeric.length!==1)continue;
+   const m=numeric[0]!,qty=hours(m[1]),rate=eur(m[2]),net=eur(m[4]),vatRate=Number(m[3]);
+   if(qty===null||rate===null||net===null||rate<=0)continue;
+   const elapsed=((Number(time[3])*60+Number(time[4])-Number(time[1])*60-Number(time[2])+1440)%1440)/60;
+   if(Math.abs(qty-elapsed)>0.05||Math.abs(round(qty*rate)-net)>0.02)continue;
+   items.push({kind:'hours',description:block[0],quantity:qty,unitPrice:rate,net,vatRate,projectNumber:project,verified:true,source});
+  }
+ }
  // Only attribute unlabelled billed hours to a single project when the invoice
  // itself explicitly labels that project and NO other hours row references one.
  // For mixed invoices, keep ambiguous hours unassigned for office review.
@@ -98,11 +120,22 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
    item.projectNumber=distinct[0];
  }
  const subtotalRow=rows.find(x=>/^(?:subtotaal|totaal(?:bedrag)?\s*excl\.?\s*(?:btw)?|total\s*excl)/i.test(x));
- const net=subtotalRow?prices(subtotalRow).slice(-1)[0]??null:null;
+ const netInline=subtotalRow?prices(subtotalRow).slice(-1)[0]??null:null;
  const grossRow=rows.find(x=>/^(?:totaal(?:bedrag)?\s*(?:incl\.?\s*(?:btw)?|te\s*betalen)|totaal\s*€|total\s*(?:due|incl))/i.test(x));
  const gross=grossRow?prices(grossRow).slice(-1)[0]??null:null; // never trust a form value as missing PDF evidence
  const vatRows=rows.filter(x=>/^(?:\d{1,2}%\s*btw|btw\s*(?:hoog|laag)|totaal\s*btw|btw\s*\(?\d{1,2}%\)?)/i.test(x));
- const vat=vatRows.length?round(vatRows.reduce((sum,row)=>sum+(prices(row).slice(-1)[0]||0),0)):null;
+ // Some PDFs emit all total labels, then their corresponding amount cells.
+ let net=netInline;
+ let vat=vatRows.length&&vatRows.every(row=>prices(row).length>0)?round(vatRows.reduce((sum,row)=>sum+prices(row).slice(-1)[0],0)):null;
+ if(subtotalRow&&net===null&&vat===null){
+  const i=rows.indexOf(subtotalRow);
+  const labels=[subtotalRow];let j=i+1;
+  while(j<rows.length&&j<i+6&&/^(?:totaal\s*btw|btw\s*(?:hoog|laag|\d{1,2}%))/i.test(rows[j])&&!prices(rows[j]).length){labels.push(rows[j]);j++;}
+  const values=rows.slice(j,j+labels.length);
+  if(labels.length>=2&&values.length===labels.length&&values.every(x=>/^€\s*\d[\d.,]*$/.test(x))){
+   net=prices(values[0])[0]??null;vat=round(values.slice(1).reduce((sum,row)=>sum+prices(row)[0],0));
+  }
+ }
  const sum=items.length?round(items.reduce((total,row)=>total+row.net,0)):null;
  const netVerified=net!==null&&sum!==null&&Math.abs(net-sum)<=0.02;
  if(!netVerified&&items.length)warnings.push('Som van factuurregels wijkt af van het subtotaal, of het subtotaal ontbreekt.');

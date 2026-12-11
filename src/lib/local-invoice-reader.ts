@@ -168,6 +168,8 @@ export function recognizeInvoiceText(rawText:string,filename:string):LocalParsed
  const lines=text.split(/\r?\n/).map(line=>line.trim().replace(/[ \t]+/g,' ')).filter(Boolean).slice(0,1200);
  const number=invoiceNo(lines,filename),date=invoiceDate(lines),amount=invoiceAmount(lines),
   vendor=supplierFromLines(lines),vendorEmail=supplierEmail(lines);
+ // Repeated PDF text layers can duplicate a company heading on the same line.
+ if(vendor.value){const w=vendor.value.split(' ');if(w.length%2===0&&w.slice(0,w.length/2).join(' ').toLowerCase()===w.slice(w.length/2).join(' ').toLowerCase())vendor.value=w.slice(0,w.length/2).join(' ');}
  const detected=[...new Set((text.match(emailPattern)||[]).map(x=>x.toLowerCase()))].slice(0,40);
  const fields:Record<string,Field>={};
  if(number.value)fields.invoice_id={value:number.value,confidence:number.confidence};

@@ -14,6 +14,8 @@ function loadTypeScriptModule(file){
  const context={module:{exports:exported},exports:exported,require:(name)=>{
   if(name==='server-only')return {};
   if(name==='./invoice-line-audit')return loadTypeScriptModule('src/lib/invoice-line-audit.ts');
+  if(name==='./invoice-identity')return loadTypeScriptModule('src/lib/invoice-identity.ts');
+  if(name==='./local-invoice-reader')return loadTypeScriptModule('src/lib/local-invoice-reader.ts');
   return require(name);
  },console,Buffer,Date,Set,Map,Number,String};
  vm.runInNewContext(output,context,{filename:file});
@@ -935,4 +937,44 @@ test('Compact invoice rows preserve amount and shift error color distinctions',(
  assert.match(css,/\.invoiceQueueFlag--success/);
  assert.match(css,/\.invoiceQueueFlag--warning/);
  assert.match(css,/\.invoiceQueueFlag--danger/);
+});
+
+const identity=loadTypeScriptModule('src/lib/invoice-identity.ts');
+const aiReader=loadTypeScriptModule('src/lib/invoice-ai-reading.ts');
+const exampleV2=[
+ 'Examplebar Examplebar','A.B. Jansen','Voorbeeldweg 15','1025DE Amsterdam','KVK: 12345678','BTW: NL001234567B01','Bank: NL12 TEST 0123 4567 89',
+ 'SHAKENSTYLE B.V.','T.a.v. Office Employee','Factuur','Factuurnummer: 2026001 Factuurdatum: 11-12-2026','Vervaldatum: 11-01-2027',
+ 'Omschrijving Aantal Bedrag ex. Btw Btw Totaal','ex. Btw','11002 | 04.09 | Catering | Event A','| 18:30-02:00','7,5 €25 21% 187,5','11088 | 10.12 | Catering | Event B |','19:20-02:20','7 €25 21% 175',
+ 'Subtotaal','Totaal btw 21%','€362,5','€76,12','Totaal incl. Btw €438,62'
+].join('\n');
+const personV2={id:'a',full_name:'Anna Jansen',company_name:null,company_alias:null,invoice_email:null,email:null,rentman_email:null,login_email_override:null};
+test('Duplicated issuer heading, split table, overnight hours and fractional amounts',()=>{
+ const fields=recognizeInvoiceText(exampleV2,'invoice.pdf');
+ assert.equal(fields.supplier_name,'Examplebar');assert.equal(fields.total_amount,438.62);
+ const result=recognizeInvoiceProjects(exampleV2,'invoice.pdf',['11002','11088']);
+ assert.equal(result.lines[0].work_hours,7.5);assert.equal(result.lines[0].hourly_rate,25);
+ assert.equal(result.lines[1].work_hours,7);assert.equal(result.lines[1].hourly_rate,25);
+});
+test('Initials in issuer block and project planning suggest existing crew member',()=>{
+ const result=findCrewInvoiceMatch({supplierName:'Examplebar',supplierEmail:null,detectedEmails:[],documentText:exampleV2,plannedMemberIds:['a']},[personV2]);
+ assert.equal(result.suggestedCrewMemberId,'a');assert.equal(result.strength,'possible');
+});
+test('Never identify crew from planning alone or the recipient block',()=>{
+ const result=findCrewInvoiceMatch({supplierName:'Examplebar',supplierEmail:null,detectedEmails:[],documentText:exampleV2,plannedMemberIds:['b']},[{...personV2,id:'b',full_name:'Office Employee'}]);
+ assert.equal(result.suggestedCrewMemberId,null);
+});
+test('Learn from approved historical invoice identifiers, not a company alias',()=>{
+ assert.equal(identity.historicalMatches(exampleV2,[{memberId:'a',text:exampleV2.replace('Examplebar','Other trading name')}]).join(','),'a');
+ const result=findCrewInvoiceMatch({supplierName:'Other trading name',supplierEmail:null,detectedEmails:[],historicalMemberIds:['a']},[personV2]);
+ assert.equal(result.strength,'strong');assert.equal(result.suggestedCrewMemberId,'a');
+});
+test('AI sees financial lines, not supplier banking or legal IDs',()=>{
+ const text=aiReader.minimizedInvoiceText(exampleV2);
+ assert.match(text,/11002/);assert.doesNotMatch(text,/0123 4567 89|NL001234567B01|12345678|Voorbeeldweg/);
+});
+test('AI cannot invent a project row absent from source',()=>{
+ const fields=recognizeInvoiceText(exampleV2,'invoice.pdf');
+ const projects={numbers:['11002'],notes:[],lines:[{project_number:'11002',work_hours:null,hourly_rate:null,travel_hours:null,expenses_amount:null,source:'pdf_text',evidence:null}]};
+ const result=aiReader.applyAiClaims({rows:[{project_number:'11002',hours:9,rate:25,net:225,quote:'11002 9 uur €25 €225'}]},exampleV2,fields,projects);
+ assert.equal(result.changed,0);assert.equal(projects.lines[0].work_hours,null);
 });

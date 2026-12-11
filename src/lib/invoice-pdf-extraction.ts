@@ -5,24 +5,28 @@ import {recognizeCrewInvoiceProjects} from '@/lib/invoice-project-directory';
 import {findCrewInvoiceMatch} from '@/lib/crew-invoice-matching';
 import {recognizeReceiptText} from '@/lib/receipt-recognition';
 import {auditInvoiceText} from '@/lib/invoice-line-audit';
+import {priorApprovedIdentities,historicalMatches,plannedCrewIds} from '@/lib/invoice-context';
+import {readInvoiceWithAi} from '@/lib/invoice-ai-reading';
 
 type Attachment={path:string;filename:string;size:number};
 type RecognitionOptions={force?:boolean};
 
 /**
- * SHAKENSTYLE recognition: locally extracted PDF text; no Google service or external AI.
+ * SHAKENSTYLE recognition: local source evidence + optional AI reading + independent audit.
  * Every result needs staff review. Historical linked invoices cannot be overwritten.
  */
 export async function processInvoiceMessage(messageId:string,options:RecognitionOptions={}){
  const admin=createAdminClient();
  const {data:message,error:msgError}=await admin.from('invoice_inbox_messages')
-  .select('id,status,attachments').eq('id',messageId).maybeSingle();
+  .select('id,status,attachments,sender').eq('id',messageId).maybeSingle();
  if(msgError||!message)throw new Error('E-mail niet gevonden.');
  const attachments=(Array.isArray(message.attachments)?message.attachments:[]) as Attachment[];
  if(!attachments.length)return {processed:0,failed:0,skipped:0};
  const {data:members,error:membersError}=await admin.from('crew_portal_members')
-  .select('id,full_name,email,rentman_email,login_email_override,invoice_email,company_name,company_alias').eq('portal_deleted',false);
+  .select('id,full_name,email,rentman_email,login_email_override,invoice_email,company_name,company_alias,rentman_crew_id').eq('portal_deleted',false);
  if(membersError)throw new Error('Crewleden konden niet worden geladen.');
+ const history=await priorApprovedIdentities(admin);
+ const senderEmail=String(message.sender||'').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]||null;
  const {data:reviewed}=await admin.from('invoice_attachment_reviews').select('attachment_index').eq('message_id',messageId);
  const reviewedIndexes=new Set((reviewed||[]).map(item=>item.attachment_index));
  let processed=0,failed=0,skipped=0;
@@ -47,6 +51,7 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
    const receipt=recognizeReceiptText(text);
    const likelyShop=receipt.supplierName&&/^(Lidl|Albert Heijn|Jumbo|Aldi|PLUS|HEMA|Kruidvat|Etos|Hanos|Makro|Dirk|Hoogvliet)$/.test(receipt.supplierName);
    const projects=await recognizeCrewInvoiceProjects(text,base.filename);
+   const [aiReading,planned]=await Promise.all([likelyShop?Promise.resolve({used:false,changed:0,warnings:[] as string[]}):readInvoiceWithAi(text,fields,projects),plannedCrewIds(admin,projects.numbers,members||[])]);
    const financialAudit=auditInvoiceText(text,projects.numbers);
    const auditedGross=financialAudit.verifiedTotal?financialAudit.gross:null;
    const finalAmount=likelyShop?(receipt.total??fields.total_amount):(auditedGross??fields.total_amount);
@@ -54,7 +59,8 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
     &&Math.abs(auditedGross-fields.total_amount)>0.02;
    const match=findCrewInvoiceMatch({
     supplierName:fields.supplier_name,supplierEmail:fields.supplier_email,
-    detectedEmails:fields.detected_emails,documentText:fields.raw_text
+    detectedEmails:fields.detected_emails,documentText:fields.raw_text,
+    senderEmail,historicalMemberIds:historicalMatches(text,history),plannedMemberIds:planned
    },members||[]);
    const notes=[
     likelyShop?'Mogelijke kassabon van '+receipt.supplierName+'. Kies eventueel Bonnetje / projectkosten in plaats van een nieuwe factuur.':null,
@@ -62,8 +68,8 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
     !fields.invoice_date?'Factuurdatum controleren.':null,
     finalAmount===null?'Totaalbedrag controleren.':null,
     correctedAmount?'Oorspronkelijke bedragherkenning wijkt af; factuurregels en btw zijn rekenkundig geverifieerd.':null,
-    ...projects.notes,
-    'SHAKENSTYLE PDF-herkenning; controleer de velden met het origineel.',
+    ...projects.notes,...aiReading.warnings,
+    aiReading.used?'AI en lokale PDF-herkenning uitgevoerd; bronregels en bedragen afzonderlijk gecontroleerd.':'Lokale PDF-herkenning; controleer de velden met het origineel.',
     match.strength!=='strong'?match.reason:null
    ].filter(Boolean).join(' ');
    const {error}=await admin.from('invoice_pdf_extractions').upsert({
