@@ -869,3 +869,41 @@ test('Never give unlabelled hours to a known project when another work row is pr
  const p=recognizeInvoiceProjects(s,'invoice.pdf',['11071']);
  assert.equal(p.lines[0].work_hours,4);
 });
+
+
+test('Casper MONAM invoice prefers PDF total over year in due date and payment instruction',()=>{
+ const source=[
+  'Omschrijving Bedrag Totaal Btw',
+  '08:15 Gewerkte uren',
+  'Periode: 10 december - 11 december 2026',
+  '€ 30,00 € 247,50 21%',
+  'Subtotaal € 247,50','21% btw € 51,98','Totaal € 299,48',
+  'Factuurdatum: 11-12-2026','Vervaldatum: 25-12-2026',
+  'Factuur 202612113080',
+  'Gelieve het factuurbedrag van € 299,48 over te maken vóór 25-12-2026.'
+ ].join('\n');
+ const invoice=recognizeInvoiceText(source,'202612113080.pdf');
+ assert.equal(invoice.total_amount,299.48);
+ const audit=auditInvoiceText(source,['11076'],null);
+ assert.equal(audit.gross,299.48);
+ assert.equal(audit.verifiedTotal,true);
+ const wrongOldAmount=auditInvoiceText(source,['11076'],2026);
+ assert.equal(wrongOldAmount.verifiedTotal,false);
+});
+test('Payment instruction fallback chooses explicit euro amount, not the due-date year',()=>{
+ const source='Factuur 202612113080\nGelieve het factuurbedrag van € 299,48 over te maken vóór 25-12-2026.';
+ assert.equal(recognizeInvoiceText(source,'202612113080.pdf').total_amount,299.48);
+});
+test('Invoice year without an amount is not taken from a payment instruction',()=>{
+ const source='Factuur 202612113080\nGelieve dit factuurbedrag over te maken vóór 25-12-2026.';
+ assert.equal(recognizeInvoiceText(source,'202612113080.pdf').total_amount,null);
+});
+test('Invoice overview distinguishes financial verification, correction and missing shift data visually',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
+ const page=fs.readFileSync(path.join(__dirname,'../src/app/planning/crew-invoices/page.tsx'),'utf8');
+ assert.match(ui,/invoiceAuditStatus--/);
+ assert.match(ui,/invoiceAuditShift--/);
+ assert.match(ui,/Herkenningsfout hersteld/);
+ assert.match(page,/recognition_total_amount/);
+ assert.match(page,/auditInvoiceText\(String\(e\.text_preview\|\|''\),\(e\.project_numbers\|\|\[\]\) as string\[\],null\)/);
+});
