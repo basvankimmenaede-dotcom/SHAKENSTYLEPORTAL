@@ -13,6 +13,7 @@ function loadTypeScriptModule(file){
  const exported={};
  const context={module:{exports:exported},exports:exported,require:(name)=>{
   if(name==='server-only')return {};
+  if(name==='./invoice-line-audit')return loadTypeScriptModule('src/lib/invoice-line-audit.ts');
   return require(name);
  },console,Buffer,Date,Set,Map,Number,String};
  vm.runInNewContext(output,context,{filename:file});
@@ -771,4 +772,82 @@ test('Archive and reject state update locally instead of reloading the full invo
 test('Vercel Git autodeploy is disabled in pending release config',()=>{
  const config=JSON.parse(fs.readFileSync(path.join(__dirname,'../vercel.json'),'utf8'));
  assert.equal(config.git.deploymentEnabled,false);
+});
+
+
+const {auditInvoiceText}=loadTypeScriptModule('src/lib/invoice-line-audit.ts');
+const monamFixture=[
+ 'Omschrijving Bedrag Totaal Btw',
+ '06:00 Gewerkte uren','Datum: 6 november 2026','€ 30,00 € 180,00 21%',
+ '05:30 Gewerkte uren','Datum: 7 november 2026','€ 30,00 € 165,00 21%',
+ '140 x Kilometervergoeding','Datum: 6 november 2026','€ 0,23 € 32,20 21%',
+ '70 x Kilometervergoeding','Datum: 7 november 2026','€ 0,23 € 16,10 21%',
+ '1 x Aardbeien Nederland','Datum: 7 november 2026','€ 10,43 € 10,43 9%',
+ 'Subtotaal € 403,73','21% btw over € 393,30 € 82,59',
+ '9% btw over € 10,43 € 0,94','Totaal € 487,26',
+ 'Kenmerk: 11059 | 06.11 & 07.11 | Macallan | Bentley'
+].join('\n');
+const jurrFixture=[
+ 'Aantal Beschrijving Bedrag excl. btw Bedrag incl. btw',
+ '1 Parkeren € 36,60 € 44,29','21% Btw',
+ '15.25 11113 | 10.12 | Cocktailcatering | Clayton | Rotterdam 12.15 - 03.30',
+ 'Stuksprijs: € 30,00','€ 457,50 € 553,58','21% Btw',
+ 'Totaalbedrag excl. btw € 494,10','Btw hoog (21.0%) € 103,77',
+ 'Totaalbedrag incl. btw € 597,87'
+].join('\n');
+test('Casper MONAM: actual PDF hours, mixed VAT, mileage and strawberries are itemized',()=>{
+ const x=auditInvoiceText(monamFixture,['11059'],487.26);
+ assert.equal(x.workHours,11.5);
+ assert.equal(x.hourlyRate,30);
+ assert.equal(x.expenses,58.73);
+ assert.equal(x.lines.filter(l=>l.kind==='kilometres').length,2);
+ assert.equal(x.lines.filter(l=>l.kind==='goods').length,1);
+ assert.equal(x.net,403.73);
+ assert.equal(x.vat,83.53);
+ assert.equal(x.gross,487.26);
+ assert.equal(x.verifiedTotal,true);
+ const p=recognizeInvoiceProjects(monamFixture,'monam.pdf',['11059']);
+ assert.equal(p.lines[0].work_hours,11.5);
+ assert.equal(p.lines[0].hourly_rate,30);
+ assert.equal(p.lines[0].expenses_amount,58.73);
+});
+test('Van Andel: parking BEFORE work hours is recognized in its net amount',()=>{
+ const x=auditInvoiceText(jurrFixture,['11113'],597.87);
+ assert.equal(x.verifiedTotal,true);
+ assert.equal(x.hourlyRate,30);
+ assert.equal(x.workHours,15.25);
+ assert.equal(x.expenses,36.60);
+ const p=recognizeInvoiceProjects(jurrFixture,'jurr.pdf',['11113']);
+ assert.equal(p.lines[0].work_hours,15.25);
+ assert.equal(p.lines[0].expenses_amount,36.6);
+});
+test('MONAM 08:15 duration is 8.25 hours, not an arbitrary time string',()=>{
+ const s=['Omschrijving Bedrag Totaal Btw','08:15 Gewerkte uren',
+  '€ 30,00 € 247,50 21%','Subtotaal € 247,50',
+  '21% btw € 51,98','Totaal € 299,48','Kenmerk: 11076 | Catering'].join('\n');
+ const x=auditInvoiceText(s,['11076'],299.48);
+ assert.equal(x.workHours,8.25);
+ assert.equal(x.verifiedTotal,true);
+});
+test('No project is invented for an unlabeled Tobacco Theater line',()=>{
+ const s=['Aantal Beschrijving Bedrag excl. btw Bedrag incl. btw',
+  '4 11071 | Catering | Tuschinski 16.00-20.00','Stuksprijs: € 30,00','€ 120,00 € 145,20',
+  '4.75 Tobacco theater 18.45-23.30','Stuksprijs: € 30,00','€ 142,50 € 172,43',
+  '10.25 11060 | Catering | Party 16.30-02.45','Stuksprijs: € 30,00','€ 307,50 € 372,08',
+  'Totaalbedrag excl. btw € 570,00','Btw hoog (21.0%) € 119,71','Totaalbedrag incl. btw € 689,71'
+ ].join('\n');
+ const x=auditInvoiceText(s,['11071','11060'],689.71);
+ assert.equal(x.verifiedTotal,true);
+ assert.equal(x.lines.filter(l=>l.kind==='hours'&&l.projectNumber===null).length,1);
+});
+test('A mismatching subtotal cannot become a verified invoice',()=>{
+ const x=auditInvoiceText(monamFixture.replace('Subtotaal € 403,73','Subtotaal € 405,73'),['11059'],487.26);
+ assert.equal(x.verifiedTotal,false);
+ assert.equal(x.status,'partial');
+});
+test('1x fixed-price services do not establish paid work hours',()=>{
+ const s=['Omschrijving Bedrag Totaal Btw','1 x 11071 | Catering | Tuschinski € 120,00 € 120,00 0%',
+  'Subtotaal € 120,00','0% btw € 0,00','Totaal € 120,00'].join('\n');
+ assert.equal(auditInvoiceText(s,['11071'],120).workHours,null);
+ assert.equal(recognizeInvoiceProjects(s,'invoice.pdf',['11071']).lines[0].work_hours,null);
 });
