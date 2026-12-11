@@ -17,7 +17,8 @@ function hours(s:string):number|null{
 }
 function relevantProject(description:string,projects:string[]):string|null{
  const matches=projects.filter(n=>new RegExp('(^|[^0-9])'+n+'([^0-9]|$)').test(description));
- return matches.length===1?matches[0]:projects.length===1?projects[0]:null;
+ // Never infer that an unlabelled service belongs to the only catalog match.
+ return matches.length===1?matches[0]:null;
 }
 /** Only call amounts verified when EVERY row and the VAT and total math agree. */
 export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:number|null=null):InvoiceLineAudit{
@@ -78,6 +79,23 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
     if(!valid)warnings.push('Tarief niet bewezen voor '+desc.slice(0,70));
    }
   }
+ }
+ // Only attribute unlabelled billed hours to a single project when the invoice
+ // itself explicitly labels that project and NO other hours row references one.
+ // For mixed invoices, keep ambiguous hours unassigned for office review.
+ const invoiceProject=distinct.length===1&&rows.some(row=>
+  new RegExp('^(?:kenmerk|klusvermelding|project(?:nummer|nr)?|opdracht(?:nummer)?)\\s*[:#.-]?\\s*'+distinct[0]+'\\b','i').test(row))
+  ?distinct[0]:null;
+ const hasExplicitWorkProject=items.some(item=>item.kind==='hours'&&item.projectNumber!==null);
+ if(invoiceProject&&!hasExplicitWorkProject){
+  for(const item of items)if(item.kind==='hours'&&item.projectNumber===null)
+   item.projectNumber=invoiceProject;
+ }
+ // Miscellaneous costs on a single-job invoice may follow an explicitly
+ // labelled job even when the cost row itself has no project number.
+ if(distinct.length===1&&(invoiceProject||hasExplicitWorkProject)){
+  for(const item of items)if(item.kind!=='hours'&&item.projectNumber===null)
+   item.projectNumber=distinct[0];
  }
  const subtotalRow=rows.find(x=>/^(?:subtotaal|totaal(?:bedrag)?\s*excl\.?\s*(?:btw)?|total\s*excl)/i.test(x));
  const net=subtotalRow?prices(subtotalRow).slice(-1)[0]??null:null;

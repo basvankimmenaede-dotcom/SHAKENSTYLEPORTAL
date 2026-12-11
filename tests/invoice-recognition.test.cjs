@@ -858,3 +858,14 @@ test('Never call totals verified when the source PDF itself lacks a total',()=>{
  assert.equal(result.verifiedTotal,false);
  assert.equal(result.status,'partial');
 });
+
+test('Never give unlabelled hours to a known project when another work row is project-labelled',()=>{
+ const s=['Aantal Beschrijving Bedrag excl. btw Bedrag incl. btw',
+ '4 11071 | Catering | Tuschinski 16.00-20.00','Stuksprijs: € 30,00','€ 120,00 € 145,20',
+ '10.25 onbekend | Catering | Bar 16.30-02.45','Stuksprijs: € 30,00','€ 307,50 € 372,08',
+ 'Totaalbedrag excl. btw € 427,50','Btw hoog (21.0%) € 89,78','Totaalbedrag incl. btw € 517,28'].join('\\n');
+ const a=auditInvoiceText(s,['11071'],517.28);
+ assert.equal(a.lines.find(x=>x.kind==='hours'&&x.projectNumber===null)?.quantity,10.25);
+ const p=recognizeInvoiceProjects(s,'invoice.pdf',['11071']);
+ assert.equal(p.lines[0].work_hours,4);
+});
