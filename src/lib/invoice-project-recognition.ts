@@ -1,3 +1,4 @@
+import {auditInvoiceText,auditedProjectValues} from './invoice-line-audit';
 /**
  * Pure, deterministic project recognition. Project IDs and invoice numbers are distinct.
  * Never treat arbitrary 5-digit numbers as projects without an explicit label or a catalog match.
@@ -269,6 +270,22 @@ export function recognizeInvoiceProjects(text:string,filename:string,knownNumber
   }
   linesOut.push({project_number:n,work_hours,hourly_rate,travel_hours,expenses_amount,source:'pdf_text',evidence});
  }
+ // Deterministic accounting audit recovers duration rows and parking/km charges.
+ // Apply only an entirely reconciled invoice and never guess a project assignment.
+ const audit=auditInvoiceText(raw,sorted);
+ if(audit.verifiedTotal){
+  for(const line of linesOut){
+   const checked=auditedProjectValues(audit,line.project_number);
+   if(!checked)continue;
+   if(checked.work_hours!==null)line.work_hours=checked.work_hours;
+   if(checked.hourly_rate!==null)line.hourly_rate=checked.hourly_rate;
+   if(checked.expenses_amount!==null)line.expenses_amount=checked.expenses_amount;
+   line.evidence='Rekenkundig geverifieerde factuurregels, zie PDF-overzicht.';
+  }
+ }
+ if(audit.lines.some(item=>item.kind==='hours'&&item.projectNumber===null))
+  notes.push('Werkuren zonder bevestigd projectnummer: wijs die eerst aan het juiste project toe.');
+ if(audit.status==='partial')notes.push('Niet alle factuurregels zijn rekenkundig bevestigd: '+audit.warnings.slice(0,2).join(' '));
  const unassigned=billedRows.filter(item=>item.projectNumber===null);
  // A one-piece service item ("1x") and a time window do not establish paid hours:
  // travel, breaks and a fixed-price service may be included. Surface it for review.
