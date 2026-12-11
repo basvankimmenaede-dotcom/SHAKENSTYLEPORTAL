@@ -7144,3 +7144,29 @@ table td{font-size:12px}
 .invoiceAuditShift{display:grid;gap:3px;padding:8px 10px;background:#fff8f1;border-radius:7px;font-size:11px}
 .invoiceAuditShift>span,.invoiceAuditShift>small{font-size:10px;color:#755842}
 .invoiceAuditWarning{color:#a44925;font-size:11px;margin:0}
+
+
+/* Invoice review: green = verified math, amber = missing evidence, red = mismatch. */
+.invoiceQuickAmount{border-radius:8px;padding:7px 10px;margin:-7px -10px;border:1px solid transparent}
+.invoiceQuickAmount small:last-child{font-size:10px;font-weight:750;margin-top:3px}
+.invoiceQuickAmount--success{background:#effaf1;border-color:#bfdfc5;color:#226840}
+.invoiceQuickAmount--warning{background:#fff7e9;border-color:#f0d7a8;color:#8f5719}
+.invoiceQuickAmount--danger{background:#fff0ed;border-color:#edbbae;color:#ad3024}
+.invoiceAuditStatus{display:inline-flex;align-items:center;border:1px solid;border-radius:20px;padding:4px 9px;font-size:11px;font-weight:750;white-space:nowrap}
+.invoiceAuditStatus--success{background:#e8f7ed;border-color:#b7ddc4;color:#176839}
+.invoiceAuditStatus--warning{background:#fff3df;border-color:#eed3a5;color:#8d560f}
+.invoiceAuditStatus--danger{background:#ffe9e5;border-color:#edbbae;color:#ad3024}
+.invoiceAuditRow--success>strong{color:#237a46}
+.invoiceAuditRow--warning>strong{color:#b16b17}
+.invoiceAuditTotals--success{background:#f0f9f2;border-radius:6px;padding:8px 10px;border:1px solid #d5e9d9}
+.invoiceAuditTotals--success strong{color:#1d6b3b}
+.invoiceAuditTotals--warning{background:#fff8ee;border-radius:6px;padding:8px 10px;border:1px solid #f3dfb9}
+.invoiceAuditAlert{border-left:3px solid;padding:7px 10px;margin:0;border-radius:5px;font-size:11px;line-height:1.55}
+.invoiceAuditAlert--warning{border-color:#ce8925;color:#875718;background:#fff7eb}
+.invoiceAuditAlert--danger{border-color:#cd4335;color:#a52c22;background:#fff1ee}
+.invoiceAuditShift--success{border:1px solid #bfdfc5;background:#f0faf3;color:#226840}
+.invoiceAuditShift--warning{border:1px solid #efd6ac;background:#fff8ed;color:#8d5b22}
+.invoiceAuditShift--danger{border:1px solid #edbdaf;background:#fff0ed;color:#a63328}
+.invoiceAuditShift--success>span,.invoiceAuditShift--success>small{color:#30744c}
+.invoiceAuditShift--danger>span,.invoiceAuditShift--danger>small{color:#a63328}
+

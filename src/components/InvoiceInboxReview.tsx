@@ -18,6 +18,7 @@ type Extraction={
  project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
  audit?:InvoiceLineAudit|null;
  preview_comparison?:InvoiceCheck|null;
+ recognition_total_amount?:number|null;
  existing_invoice?:{id:string;invoice_number:string;status:string;invoice_date:string|null;total_amount:number|null;
   name:string;project_numbers:string[];exact_match:boolean}|null;
 };
@@ -63,6 +64,9 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
  const linked=item.status==='linked';
  // Incoming PDF review stays compact; unmatched crew can be selected on demand.
  const [editing,setEditing]=useState(false);
+ useEffect(()=>{
+  if(!editing)setTotalAmount(item.total_amount===null?'':String(item.total_amount));
+ },[item.total_amount,editing]);
  const conciseNote=(item.extraction_notes||'')
   .replace(/SHAKENSTYLE PDF-herkenning; controleer de velden met het origineel\./gi,'')
   .replace(/Geen overeenkomst gevonden\. Selecteer de bartender handmatig\./gi,'')
@@ -73,6 +77,14 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
  const numericHours=projectNumbers.map(n=>projectLines[n]?.work_hours).filter(v=>v!==undefined&&v!=='');
  const knownHours=numericHours.length===projectNumbers.length&&projectNumbers.length>0;
  const totalWork=knownHours?numericHours.reduce((sum,v)=>sum+Number(v||0),0):null;
+ const amountNumber=totalAmount===''?null:Number(totalAmount);
+ const amountIsCorrect=Boolean(item.audit?.verifiedTotal&&item.audit.gross!==null
+  &&amountNumber!==null&&Number.isFinite(amountNumber)
+  &&Math.abs(item.audit.gross-amountNumber)<=0.02);
+ const amountIsDifferent=Boolean(item.audit&&item.audit.gross!==null
+  &&amountNumber!==null&&Number.isFinite(amountNumber)
+  &&Math.abs(item.audit.gross-amountNumber)>0.02);
+ const amountTone=amountIsDifferent?'danger':amountIsCorrect?'success':'warning';
  if(review)return <div className="invoiceReviewPdf">
   <div className="invoiceReviewPdfTop"><div><FileText size={18}/><strong>{item.filename}</strong></div>
    <button type="button" className="button secondary" onClick={()=>openPdf(item.message_id,item.attachment_index,item.filename)}>PDF bekijken</button>
@@ -113,7 +125,11 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     <div className="invoiceQuickFacts">
      <div><small>Factuurnummer</small><strong>{invoiceNumber||'Niet herkend'}</strong></div>
      <div><small>Factuurdatum</small><strong>{invoiceDate?new Date(invoiceDate+'T12:00:00').toLocaleDateString('nl-NL'):'Niet herkend'}</strong></div>
-     <div><small>Factuurbedrag</small><strong>{totalAmount!==''&&Number.isFinite(Number(totalAmount))?Number(totalAmount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}):'Niet herkend'}</strong></div>
+     <div className={'invoiceQuickAmount invoiceQuickAmount--'+amountTone}>
+      <small>Factuurbedrag</small>
+      <strong>{totalAmount!==''&&Number.isFinite(Number(totalAmount))?Number(totalAmount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}):'Niet herkend'}</strong>
+      <small>{amountTone==='success'?'✓ PDF-bedrag klopt':amountTone==='danger'?'✕ Bedragen verschillen':'! Nog te controleren'}</small>
+     </div>
      <div><small>{partyType==='crew'?'Bartender':'Leverancier'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong>
       {partyType==='crew'&&!memberId&&item.supplier_name&&<small>Op PDF: {item.supplier_name}</small>}</div>
     </div>
@@ -133,29 +149,36 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
    {!linked&&item.audit&&item.audit.lines.length>0&&<div className="invoiceAuditCompact">
     <div className="invoiceAuditHeader">
      <strong>Automatische controle van factuurregels</strong>
-     <span className={item.audit.verifiedTotal?'invoiceAuditOkay':'invoiceAuditPending'}>
-      {item.audit.verifiedTotal?'Bedragen kloppen':'Nog niet volledig herkend'}</span>
+     <span className={'invoiceAuditStatus invoiceAuditStatus--'+(item.audit.verifiedTotal?'success':'warning')}>
+      {item.audit.verifiedTotal?'✓ Bedragen kloppen':'! Bedragen controleren'}</span>
     </div>
     <div className="invoiceAuditRows">
-     {item.audit.lines.map((line,i)=><div className="invoiceAuditRow" key={i}>
+     {item.audit.lines.map((line,i)=><div className={'invoiceAuditRow '+(line.verified?'invoiceAuditRow--success':'invoiceAuditRow--warning')} key={i}>
       <span>{line.description}{line.projectNumber?' · #'+line.projectNumber:line.kind==='hours'?' · Project ontbreekt':''}
        <small>{auditQty(line.quantity)} × {line.unitPrice===null?'tarief onbekend':auditEuro(line.unitPrice)}{line.vatRate===null?'':' · '+line.vatRate+'% btw'}</small>
       </span>
-      <strong>{auditEuro(line.net)}</strong>
+      <strong>{line.verified?'✓ ':'! '}{auditEuro(line.net)}</strong>
      </div>)}
     </div>
-    <div className="invoiceAuditTotals">
+    <div className={'invoiceAuditTotals '+(item.audit.verifiedTotal?'invoiceAuditTotals--success':'invoiceAuditTotals--warning')}>
      <span>Excl. btw <strong>{auditEuro(item.audit.net)}</strong></span>
      <span>Btw <strong>{auditEuro(item.audit.vat)}</strong></span>
      <span>Factuurtotaal <strong>{auditEuro(item.audit.gross)}</strong></span>
     </div>
-    {item.audit.warnings.length>0&&<p className="invoiceAuditWarning">{item.audit.warnings.slice(0,3).join(' ')}</p>}
-    {item.preview_comparison?.projects.map(p=><div className="invoiceAuditShift" key={p.projectNumber}>
+    {item.recognition_total_amount!==null&&item.recognition_total_amount!==undefined&&item.audit.gross!==null&&
+     <p className="invoiceAuditAlert invoiceAuditAlert--danger">
+      <strong>Herkenningsfout hersteld:</strong> eerder {auditEuro(item.recognition_total_amount)} uitgelezen;
+      de PDF en de factuurregels geven {auditEuro(item.audit.gross)} aan.
+     </p>}
+    {item.audit.warnings.length>0&&<p className="invoiceAuditAlert invoiceAuditAlert--warning">{item.audit.warnings.slice(0,3).join(' ')}</p>}
+    {item.preview_comparison?.projects.map(p=><div className={'invoiceAuditShift invoiceAuditShift--'+
+     (p.status==='difference'||p.rateStatus==='difference'?'danger':p.status==='match'&&p.rateStatus==='match'?'success':'warning')} key={p.projectNumber}>
      <strong>Shiftrapport · #{p.projectNumber}</strong>
      <span>Factuur {p.invoicedHours===null?'uren niet herkend':auditQty(p.invoicedHours)+' uur'} ·
-      Rentman gepland {auditQty(p.plannedHours)} uur ·
-      {p.submittedShifts<p.plannedShifts?' '+(p.plannedShifts-p.submittedShifts)+' shiftrapport(en) ontbreken':
-       ' '+auditQty(p.reportedHours)+' uur gerapporteerd'}
+      {p.plannedShifts===0?'Geen dienst gevonden in crewportal':'Planning '+auditQty(p.plannedHours)+' uur'} ·
+      {p.plannedShifts===0?'Geen shiftrapport beschikbaar':p.submittedShifts<p.plannedShifts?
+       (p.plannedShifts-p.submittedShifts)+' shiftrapport(en) ontbreken':
+       auditQty(p.reportedHours)+' uur gerapporteerd'}
      </span>
      {p.rateStatus==='not_registered'&&<small>Afgesproken tarief ontbreekt in Crewadministratie.</small>}
      {p.rateStatus==='difference'&&<small>Uurtarief wijkt af: {auditEuro(p.invoicedHourlyRate??null)} tegenover {auditEuro(p.agreedHourlyRate??null)}.</small>}
