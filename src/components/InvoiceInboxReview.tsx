@@ -202,6 +202,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
  const [archiveTarget,setArchiveTarget]=useState<string|null>(null);
  const [archiveReason,setArchiveReason]=useState('');
  const [errorEmailId,setErrorEmailId]=useState<string|null>(null);
+ const [hiddenEmailIds,setHiddenEmailIds]=useState<Set<string>>(()=>new Set());
  useEffect(()=>{
   if(!notice)return;
   const timer=window.setTimeout(()=>setNotice(''),5000);
@@ -228,25 +229,29 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
      setDuplicateLink(data.existingInvoiceUrl);
     throw new Error(data.error||'Verwerken is mislukt.');
    }
-   if(payload.action==='archive'){setArchiveTarget(null);setArchiveReason('');}
-   setNotice(data.message||'Verwerkt.');router.refresh();
+   if(payload.action==='archive'){
+    setArchiveTarget(null);setArchiveReason('');
+    setHiddenEmailIds(previous=>new Set(previous).add(sourceEmailId));
+   }else router.refresh();
+   setNotice(data.message||'Verwerkt.');
   }catch(e){
    setErrorEmailId(sourceEmailId);
    setError(e instanceof Error?e.message:'Verwerking mislukt.');
   }
   finally{setBusy(null);}
  }
+ const visibleEmails=emails.filter(mail=>!hiddenEmailIds.has(mail.id));
  return <section className="card invoiceReviewSection">
   <div className="invoiceReviewHeading">
    <div><h2>Binnengekomen facturen & bonnetjes</h2><p>Controleer elke PDF afzonderlijk: koppel een factuur, bewaar een bonnetje als mogelijke projectkosten of archiveer een bewijsstuk/duplicaat.</p></div>
-   <span className="invoiceReviewCounter">{emails.length} e-mails</span>
+   <span className="invoiceReviewCounter">{visibleEmails.length} e-mails</span>
   </div>
   {(error||notice)&&<div className={'invoiceReviewMessage '+(error?'error':'success')} role={error?'alert':'status'}>
    <span>{error||notice}</span>
    {duplicateLink&&<Link href={duplicateLink}>Bekijk exact deze bestaande factuur</Link>}
   </div>}
-  {!emails.length?<p className="invoiceReviewEmpty">Geen openstaande facturen</p>:
-   <div className="invoiceReviewList">{emails.map(mail=>{
+  {!visibleEmails.length?<p className="invoiceReviewEmpty">Geen openstaande facturen</p>:
+   <div className="invoiceReviewList">{visibleEmails.map(mail=>{
     const documents=extractions.filter(x=>x.message_id===mail.id);
     const handled=documents.filter(x=>x.linked_invoice_id||reviews.some(r=>r.extraction_id===x.id)).length;
     const options=documents.filter(x=>x.linked_invoice_id).map(x=>({id:x.linked_invoice_id!,filename:x.filename}));

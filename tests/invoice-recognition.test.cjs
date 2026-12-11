@@ -757,3 +757,18 @@ test('Previously forwarded invoices remain non-rejectable',()=>{
   forwarded_at:'2026-12-10T12:00:00Z'};
  assert.equal(canDeclineInvoice(inv,'bas',true,'bas','michael'),false);
 });
+
+
+test('Archive and reject state update locally instead of reloading the full invoice report',()=>{
+ const review=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
+ const approval=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ assert.match(review,/setHiddenEmailIds/);
+ assert.match(approval,/setHiddenIds/);
+ assert.match(approval,/invoiceDecisionOverlay/);
+ assert.match(approval,/Afkeuren · reden invullen/);
+ assert.match(review,/if\(payload.action==='archive'\)[\s\S]*?else router.refresh\(\)/);
+});
+test('Vercel Git autodeploy is disabled in pending release config',()=>{
+ const config=JSON.parse(fs.readFileSync(path.join(__dirname,'../vercel.json'),'utf8'));
+ assert.equal(config.git.deploymentEnabled,false);
+});

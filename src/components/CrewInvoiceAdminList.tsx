@@ -28,6 +28,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  const [error,setError]=useState('');
  const [saving,setSaving]=useState<string|null>(null);
  const [notice,setNotice]=useState('');
+ const [hiddenIds,setHiddenIds]=useState<Set<string>>(()=>new Set());
  useEffect(()=>{
   if(!notice)return;
   const timer=window.setTimeout(()=>setNotice(''),5000);
@@ -73,15 +74,19 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    if(!response.ok)throw Error(result.error||'Verzenden mislukt.');
    setSelected(null);setReason('');setDecision('correct');
    if(!url.endsWith('/project-review'))setExpanded(null);
-   setNotice(result.message||'Verwerkt.');router.refresh();
+   setNotice(result.message||'Verwerkt.');
+   if(url.endsWith('/reject')||url.endsWith('/request-correction')){
+    setHiddenIds(previous=>new Set(previous).add(id));
+   }else router.refresh();
   }catch(e){setError(e instanceof Error?e.message:'Actie mislukt.');}
   finally{setSaving(null);}
  }
- if(invoices.length===0)return <p className="invoiceQueueEmpty">Geen openstaande facturen</p>;
+ const visibleInvoices=invoices.filter(inv=>!hiddenIds.has(inv.id));
+ if(!visibleInvoices.length)return <p className="invoiceQueueEmpty">Geen openstaande facturen</p>;
  return <div className="stack">
   {(error||notice)&&<p className={'invoiceProcessMessage '+(error?'error':'success')} role={error?'alert':'status'}>{error||notice}</p>}
   {!ready&&<div className="notice">Stel eerst twee goedkeurders en het boekhoudadres in bij <Link href="/planning/instellingen/factuurverwerking">Factuurverwerking</Link>.</div>}
-  {invoices.map(inv=>{
+  {visibleInvoices.map(inv=>{
    const first=inv.approved_first_by,second=inv.approved_second_by;
    const approverIds=[inv.approval_policy_one||configuredOne,inv.approval_policy_two||configuredTwo];
    const allowed=canManage&&ready&&approverIds.includes(currentUserId)&&currentUserId!==first&&!second&&!inv.forward_attempted_at
@@ -170,8 +175,8 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       {saving===inv.id?'Verwerken…':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
      </button>}
      {canManage&&['received','in_review'].includes(inv.status)&&!canDecline&&
-      <span className="invoiceApprovalInlineReason" title="Na een eerste akkoord kan alleen de andere ingestelde goedkeurder afkeuren.">
-       Alleen de tweede goedkeurder kan afkeuren
+      <span className="invoiceApprovalInlineReason" title="Niet toegestaan met deze rechten of factuurstatus.">
+       Afkeuren niet toegestaan met deze rechten of status
       </span>}
      {canDecline&&<div className="invoiceDeclineActions">
       {selected===inv.id
@@ -179,13 +184,14 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
          onClick={()=>{setSelected(null);setReason('');setError('')}}>Annuleren</button>
        :<>
         <button className="button secondary" type="button" disabled={Boolean(saving)}
-         onClick={()=>{setSelected(inv.id);setDecision('reject');setReason('');setError('')}}>Afkeuren</button>
+         onClick={()=>{setSelected(inv.id);setDecision('reject');setReason('');setError('')}}>Afkeuren · reden invullen</button>
         {!supplierInvoice&&<button className="button secondary" type="button" disabled={Boolean(saving)}
          onClick={()=>{setSelected(inv.id);setDecision('correct');setReason('');setError('')}}>Correctie aanvragen</button>}
        </>}
       </div>}
     </div>
-    {canDecline&&selected===inv.id&&<div className="invoiceApprovalCorrection">
+    {canDecline&&selected===inv.id&&<div className="invoiceDecisionOverlay" role="dialog" aria-modal="true" aria-label={'Afkeuren of corrigeren: '+inv.invoice_number}>
+     <div className="invoiceApprovalCorrection">
      {error&&<p className="invoiceProcessMessage error" role="alert">{error}</p>}
      <strong>{decision==='reject'?'Factuur afkeuren':'Correctie aanvragen bij de bartender'}</strong>
      <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Waarom keur je deze factuur af?':'Wat moet de bartender aanpassen?'}</label>
@@ -196,11 +202,15 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       <small>{reason.trim().length<8?'Vul minimaal 8 tekens in om te bevestigen. ':
        decision==='reject'?'Archiveren zonder e-mail; eventueel eerste akkoord vervalt.':
        'De bartender krijgt een correctiemail; het eerdere akkoord vervalt.'}</small>
-      <button className={decision==='reject'?'button secondary':'button orange'} type="button"
+      <div className="invoiceDecisionButtons">
+       <button className="button secondary" type="button" disabled={Boolean(saving)}
+        onClick={()=>{setSelected(null);setReason('');setError('')}}>Annuleren</button>
+      <button className="button orange" type="button"
        disabled={Boolean(saving)||reason.trim().length<8}
        onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()})}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
+      </div>
      </div>
-    </div>}
+    </div></div>}
     </div>}
    </section>;
   })}

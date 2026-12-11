@@ -1,1 +1,11 @@
-{"crons":[{"path":"/api/cron/invoice-imap","schedule":"0 6 * * *"}]}
+{
+  "crons": [
+    {
+      "path": "/api/cron/invoice-imap",
+      "schedule": "0 6 * * *"
+    }
+  ],
+  "git": {
+    "deploymentEnabled": false
+  }
+}
