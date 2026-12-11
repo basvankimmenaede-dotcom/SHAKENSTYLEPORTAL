@@ -44,7 +44,11 @@ function euroValue(raw:string):number|null{
  return Number.isFinite(parsed)&&parsed>=0&&parsed<1e8?Math.round(parsed*100)/100:null;
 }
 function priceOnLine(line:string):number|null{
- // Ignore accidental numerals elsewhere in a PDF; only use totals in explicitly labelled rows.
+ // Prefer explicitly monetary € amounts: the final "2026" in a payment
+ // sentence is a due-date year, NOT the invoice amount.
+ const euro=[...line.matchAll(/€\s*(-?\d+(?:[.,\s]\d+)*)/g)]
+  .map(match=>euroValue(match[1])).filter((value):value is number=>value!==null);
+ if(euro.length)return euro[euro.length-1];
  const fragments=[...line.matchAll(/(?:€\s*)?\b\d{1,8}(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?\b\s*€?/g)]
   .filter(match=>!line.slice((match.index||0)+match[0].length).trimStart().startsWith('%'))
   .map(match=>({raw:match[0],value:euroValue(match[0])})).filter(x=>x.value!==null);
@@ -95,18 +99,20 @@ function invoiceDate(lines:string[]):{value:string|null;confidence:number}{
  return {value:null,confidence:0};
 }
 function invoiceAmount(lines:string[]):{value:number|null;confidence:number}{
- const strong=/(?:totaal\s*te\s*betalen|totaal(?:bedrag)?\s*(?:incl\.?\s*(?:btw)?|inclusief|verschuldigd|factuur)|total\s*(?:amount\s*)?due|amount\s*due|grand\s*total|netto\s*te\s*betalen|te\s*betalen|eindbedrag|total\s*(?:incl|payable)|factuurbedrag)/i;
+ const excluded=/(?:subtotaal|subtotal|totaal(?:bedrag)?\s*(?:excl|exclusief|btw)|total\s*(?:excl|vat)|tegoed|korting)/i;
+ // Explicit total rows take priority over prose and payment instructions.
+ const totalRow=/^(?:totaal(?:bedrag)?\b|total\b|te\s*betalen\b|nog\s*te\s*betalen\b|eindbedrag\b|factuurbedrag\b|grand\s*total\b|amount\s*due\b|saldo\b|verschuldigd\b)/i;
  for(const line of lines){
-  if(/(?:subtotaal|subtotal|totaal\s*excl|total\s*excl|tegoed|korting)/i.test(line))continue;
-  if(!strong.test(line))continue;
+  if(excluded.test(line)||!totalRow.test(line))continue;
   const value=priceOnLine(line);
-  if(value!==null)return {value,confidence:0.91};
+  if(value!==null)return {value,confidence:0.94};
  }
- // "Totaal" without an amount is not enough to guess which value is the invoice total.
+ // Prefer explicit currency in a payment instruction; never read the due date.
+ const paymentLine=/(?:factuurbedrag|totaal\s*te\s*betalen|te\s*betalen|amount\s*due|grand\s*total)/i;
  for(const line of lines){
-  if(!/^(?:totaal|total|saldo|verschuldigd)(?:\s*[:€])?/i.test(line)||/excl|subtotaal|subtotal/i.test(line))continue;
-  const value=priceOnLine(line.replace(/^(?:totaal|total|saldo|verschuldigd)/i,''));
-  if(value!==null)return {value,confidence:0.72};
+  if(excluded.test(line)||!paymentLine.test(line)||!line.includes('€'))continue;
+  const value=priceOnLine(line);
+  if(value!==null)return {value,confidence:0.78};
  }
  return {value:null,confidence:0};
 }
