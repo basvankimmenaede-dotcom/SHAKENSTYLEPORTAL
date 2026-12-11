@@ -936,3 +936,52 @@ test('Compact invoice rows preserve amount and shift error color distinctions',(
  assert.match(css,/\.invoiceQueueFlag--warning/);
  assert.match(css,/\.invoiceQueueFlag--danger/);
 });
+
+
+const {canManuallyApproveMissingCrewEvidence}=loadTypeScriptModule('src/lib/invoice-shift-comparison.ts');
+function manualInvoiceCheck(overrides={}){
+ return {status:'difference',projects:[{
+  projectNumber:'11113',projectId:3634,status:'missing_assignment',
+  plannedShifts:0,submittedShifts:0,plannedHours:0,reportedHours:0,
+  invoicedHours:15.25,invoicedHourlyRate:30,rateStatus:'not_checked',
+  previousInvoiceClaims:[],cumulativeOverbilledHours:null,
+  ...overrides
+ }]};
+}
+test('A missing synced shift may be manually approved only after separate positive confirmation',()=>{
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck()),true);
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({projectId:null})),false);
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({invoicedHours:null})),false);
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({invoicedHourlyRate:null})),false);
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({previousInvoiceClaims:[{invoiceId:'old',invoiceNumber:'OLD',status:'approved',workHours:4}]})),false);
+});
+test('Documented discrepancies and rate mismatches remain blocked even with manual approval',()=>{
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({rateStatus:'difference'})),false);
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({rateStatus:'variable'})),false);
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({
+  plannedShifts:1,submittedShifts:1,status:'difference'
+ })),false);
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({
+  cumulativeOverbilledHours:2.5
+ })),false);
+});
+test('Missing crew rate may be reviewed manually, but complete matched reports need no exception',()=>{
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({
+  plannedShifts:1,submittedShifts:1,status:'unverified',rateStatus:'not_registered'
+ })),true);
+ assert.equal(canManuallyApproveMissingCrewEvidence(manualInvoiceCheck({
+  plannedShifts:1,submittedShifts:1,status:'match',rateStatus:'match'
+ })),false);
+});
+test('Approver explicitly confirms missing report exemption and API logs each approval',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/approve/route.ts'),'utf8');
+ assert.match(ui,/Handmatig goedkeuren/);
+ assert.match(ui,/manualReviewConfirmed:true/);
+ assert.match(ui,/disabled=\{Boolean\(saving\)\|\|!manualConfirmed\}/);
+ assert.match(api,/canManuallyApproveMissingCrewEvidence\(check\)/);
+ assert.match(api,/manualReviewConfirmed/);
+ assert.match(api,/manualApprovalEvidence/);
+ assert.match(api,/logEvent\(id,user\.id,'first_approved'/);
+ assert.match(api,/logEvent\(id,user\.id,'second_approved'/);
+});

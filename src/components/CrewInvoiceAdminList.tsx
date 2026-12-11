@@ -5,7 +5,7 @@ import {useRouter} from 'next/navigation';
 import {CheckCircle2,Clock3,MailCheck,AlertTriangle,ChevronDown} from 'lucide-react';
 import InvoiceShiftComparison from '@/components/InvoiceShiftComparison';
 import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
-import {crewInvoiceHoursBlockReason} from '@/lib/invoice-shift-comparison';
+import {crewInvoiceHoursBlockReason,canManuallyApproveMissingCrewEvidence} from '@/lib/invoice-shift-comparison';
 import {canDeclineInvoice} from '@/lib/invoice-decision';
 import {INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory} from '@/lib/invoice-suppliers';
 
@@ -29,6 +29,9 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  const [saving,setSaving]=useState<string|null>(null);
  const [notice,setNotice]=useState('');
  const [hiddenIds,setHiddenIds]=useState<Set<string>>(()=>new Set());
+ const [manualApprovalId,setManualApprovalId]=useState<string|null>(null);
+ const [manualConfirmed,setManualConfirmed]=useState(false);
+ const [manualNote,setManualNote]=useState('');
  useEffect(()=>{
   if(!notice)return;
   const timer=window.setTimeout(()=>setNotice(''),5000);
@@ -73,6 +76,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const result=contentType.includes('application/json')?await response.json():{error:'Er is een serverfout opgetreden. Vernieuw het overzicht.'};
    if(!response.ok)throw Error(result.error||'Verzenden mislukt.');
    setSelected(null);setReason('');setDecision('correct');
+   setManualApprovalId(null);setManualConfirmed(false);setManualNote('');
    if(!url.endsWith('/project-review'))setExpanded(null);
    setNotice(result.message||'Verwerkt.');
    if(url.endsWith('/reject')||url.endsWith('/request-correction')){
@@ -97,6 +101,8 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const supplierInvoice=Boolean(inv.supplier_id);
    const review=comparisons[inv.id]||{status:'unverified' as const,projects:[]};
    const shiftHoursBlock=supplierInvoice?null:crewInvoiceHoursBlockReason(review);
+   const mayReviewManually=allowed&&Boolean(shiftHoursBlock)&&!supplierInvoice&&
+    canManuallyApproveMissingCrewEvidence(review);
    const canEdit=canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
    const rateNeedsAttention=review.projects.some(p=>p.rateStatus&&p.rateStatus!=='match'&&p.rateStatus!=='not_checked');
    const priorInvoiceExists=review.projects.some(p=>Boolean(p.previousInvoiceClaims?.length));
@@ -172,9 +178,12 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       {inv.billing_item_id?'Gekoppeld aan facturatie':'Koppelen aan handmatige factuur'}
      </Link>}
      {allowed&&shiftHoursBlock&&<span className="invoiceApprovalInlineReason" title={shiftHoursBlock}><AlertTriangle size={14}/><span>{shiftHoursBlock}</span></span>}
-     {allowed&&<button className="button orange" type="button" disabled={Boolean(saving)||Boolean(shiftHoursBlock)}
-      onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve')}>
-      {saving===inv.id?'Verwerken…':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
+     {allowed&&<button className="button orange" type="button" disabled={Boolean(saving)||(Boolean(shiftHoursBlock)&&!mayReviewManually)}
+      onClick={()=>{
+       if(mayReviewManually){setManualApprovalId(inv.id);setManualConfirmed(false);setManualNote('');setError('');}
+       else void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve');
+      }}>
+      {saving===inv.id?'Verwerken…':mayReviewManually?'Handmatig goedkeuren':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
      </button>}
      {canManage&&['received','in_review'].includes(inv.status)&&!canDecline&&
       <span className="invoiceApprovalInlineReason" title="Niet toegestaan met deze rechten of factuurstatus.">
@@ -192,6 +201,30 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
        </>}
       </div>}
     </div>
+    {manualApprovalId===inv.id&&mayReviewManually&&<div className="invoiceDecisionOverlay" role="dialog" aria-modal="true" aria-label={'Handmatige goedkeuring factuur '+inv.invoice_number}>
+      <div className="invoiceApprovalCorrection invoiceManualApprovalDialog">
+       <strong>Factuur {inv.invoice_number} handmatig goedkeuren</strong>
+       <p className="invoiceManualApprovalReason"><AlertTriangle size={17}/>{shiftHoursBlock}</p>
+       <p>Deze factuur kan niet automatisch op shiftrapporten worden gecontroleerd. Bevestig alleen als je de originele PDF, uren en kosten zelf hebt gecontroleerd. De tweede goedkeurder moet dit apart bevestigen.</p>
+       <label className="invoiceManualConfirm">
+        <input type="checkbox" checked={manualConfirmed} onChange={event=>setManualConfirmed(event.target.checked)}/>
+        <span>Ik heb de factuur en de gefactureerde uren handmatig gecontroleerd.</span>
+       </label>
+       <label className="invoiceManualNoteLabel">Toelichting (optioneel)
+        <textarea className="input" rows={2} maxLength={500} placeholder="Bijv. uren telefonisch bevestigd bij projectleider" value={manualNote} onChange={event=>setManualNote(event.target.value)}/>
+       </label>
+       {error&&<p className="invoiceProcessMessage error" role="alert">{error}</p>}
+       <div className="invoiceDecisionButtons">
+        <button type="button" className="button secondary" disabled={Boolean(saving)}
+         onClick={()=>{setManualApprovalId(null);setManualConfirmed(false);setManualNote('');}}>Annuleren</button>
+        <button type="button" className="button orange" disabled={Boolean(saving)||!manualConfirmed}
+         onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve',
+          {manualReviewConfirmed:true,manualReviewNote:manualNote.trim()})}>
+         {saving===inv.id?'Verwerken…':first?'Tweede akkoord vastleggen':'Eerste akkoord vastleggen'}
+        </button>
+       </div>
+      </div>
+     </div>}
     {canDecline&&selected===inv.id&&<div className="invoiceDecisionOverlay" role="dialog" aria-modal="true" aria-label={'Afkeuren of corrigeren: '+inv.invoice_number}>
      <div className="invoiceApprovalCorrection">
      {error&&<p className="invoiceProcessMessage error" role="alert">{error}</p>}

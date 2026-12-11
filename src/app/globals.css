@@ -7269,3 +7269,13 @@ table td{font-size:12px}
 
 /* Workflow states are neutral: green is reserved for verified financial/shift checks. */
 .invoiceQueueFlag--neutral{background:#f0eeec;border-color:#e3ddd6;color:#62594f}
+
+
+/* Manual accounting exception: explicit per-approver review with audit trace. */
+.invoiceManualApprovalDialog p{margin:0;font-size:12px;line-height:1.55}
+.invoiceManualApprovalReason{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid #efd6ab;border-radius:8px;background:#fff7e9;color:#875718}
+.invoiceManualApprovalReason svg{flex-shrink:0;margin-top:1px}
+.invoiceManualConfirm{display:flex;gap:10px;align-items:flex-start;font-size:12px;font-weight:650;line-height:1.5;padding:11px 12px;background:#f7f5f2;border-radius:8px;cursor:pointer}
+.invoiceManualConfirm input{flex-shrink:0;margin-top:3px;width:16px;height:16px;accent-color:#e96e1f}
+.invoiceManualNoteLabel{display:grid;gap:6px;font-size:11px;font-weight:650}
+.invoiceManualNoteLabel textarea{width:100%;resize:vertical;min-height:60px;font-size:12px}

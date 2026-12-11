@@ -6,7 +6,7 @@ import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
 import {getInvoiceProcessingSettings,invoiceEmailPattern,uuidPattern} from '@/lib/invoice-processing-settings';
 import {loadCrewInvoiceComparisons} from '@/lib/invoice-comparison-loader';
-import {crewInvoiceHoursBlockReason} from '@/lib/invoice-shift-comparison';
+import {crewInvoiceHoursBlockReason,canManuallyApproveMissingCrewEvidence} from '@/lib/invoice-shift-comparison';
 
 export const runtime='nodejs';
 export const maxDuration=60;
@@ -23,6 +23,10 @@ async function logEvent(invoiceId:string,actorId:string,action:string,descriptio
 }
 export async function POST(request:NextRequest,{params}:{params:Promise<{id:string}>}){
  if(!sameOrigin(request))return NextResponse.json({error:'Ongeldige herkomst.'},{status:403});
+ const payload=await request.json().catch(()=>null);
+ const manualReviewConfirmed=payload?.manualReviewConfirmed===true;
+ const manualReviewNote=typeof payload?.manualReviewNote==='string'?payload.manualReviewNote.trim():'';
+ if(manualReviewNote.length>500)return NextResponse.json({error:'Een toelichting mag maximaal 500 tekens bevatten.'},{status:400});
  const supabase=await createClient();
  const {data:{user}}=await supabase.auth.getUser();
  if(!user)return NextResponse.json({error:'Niet ingelogd.'},{status:401});
@@ -46,6 +50,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  if(!invoice.document_path||!invoice.document_path.startsWith('incoming/')||!invoice.document_path.endsWith('.pdf'))
   return NextResponse.json({error:'Geen geldig origineel PDF-bestand gevonden.'},{status:409});
  // The outgoing customer invoice is completely independent of this incoming crew check.
+ let manualApprovalEvidence:string|null=null;
  if(invoice.crew_member_id&&!invoice.supplier_id){
   try{
    const checked=await loadCrewInvoiceComparisons([{
@@ -53,8 +58,14 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
     project_numbers:Array.isArray(invoice.project_numbers)?invoice.project_numbers:[],
     project_lines:invoice.project_lines
    }]);
-   const reason=crewInvoiceHoursBlockReason(checked[invoice.id]||{status:'unverified',projects:[]});
-   if(reason)return NextResponse.json({error:reason},{status:409});
+   const check=checked[invoice.id]||{status:'unverified' as const,projects:[]};
+   const reason=crewInvoiceHoursBlockReason(check);
+   if(reason){
+    if(!manualReviewConfirmed||!canManuallyApproveMissingCrewEvidence(check))
+     return NextResponse.json({error:reason+' Voor een uitzondering bij ontbrekende administratie kun je Handmatig goedkeuren kiezen. Vastgestelde afwijkingen blijven geblokkeerd.'},{status:409});
+    manualApprovalEvidence='Handmatige bevestiging ondanks ontbrekende administratie: '+reason+
+      (manualReviewNote?' Toelichting: '+manualReviewNote:'');
+   }
   }catch(error){
    console.error('Unable to verify crew invoice against shift reports',error);
    return NextResponse.json({error:'Shiftrapportcontrole tijdelijk niet beschikbaar. Factuur niet goedgekeurd.'},{status:503});
@@ -71,7 +82,8 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   }).eq('id',id).is('approved_first_by',null).is('approved_second_by',null)
    .in('status',['received','in_review']).select('id').maybeSingle();
   if(error||!updated)return NextResponse.json({error:'Deze factuur is ondertussen gewijzigd. Vernieuw het scherm.'},{status:409});
-  await logEvent(id,user.id,'first_approved','Eerste akkoord, tweede goedkeurder moet nog akkoord geven.');
+  await logEvent(id,user.id,'first_approved','Eerste akkoord, tweede goedkeurder moet nog akkoord geven.'+
+   (manualApprovalEvidence?' '+manualApprovalEvidence:''));
   return NextResponse.json({ok:true,message:'Eerste goedkeuring vastgelegd. De andere goedkeurder moet nu akkoord geven.'});
  }
  if(invoice.approved_first_by===user.id)return NextResponse.json({error:'Een factuur moet door twee verschillende accounts worden goedgekeurd.'},{status:403});
@@ -126,7 +138,8 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   .is('approved_second_by',null).is('forward_attempted_at',null)
   .eq('status','in_review').select('id').maybeSingle();
  if(lockError||!locked)return NextResponse.json({error:'De tweede goedkeuring is al in behandeling.'},{status:409});
- await logEvent(id,user.id,'second_approved','Tweede akkoord; originele PDF wordt doorgestuurd.');
+ await logEvent(id,user.id,'second_approved','Tweede akkoord; originele PDF wordt doorgestuurd.'+
+  (manualApprovalEvidence?' '+manualApprovalEvidence:''));
  const messageId='<invoice-'+createHash('sha256').update(id).digest('hex').slice(0,28)+'@shakenstyle.com>';
  const name=String(supplier?.company_name||member?.full_name||'Onbekende afzender');
  const subject='Goedgekeurde factuur '+invoice.invoice_number+' | SHAKENSTYLE';

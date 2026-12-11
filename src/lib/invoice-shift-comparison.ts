@@ -170,3 +170,30 @@ export function crewInvoiceHoursBlockReason(check:InvoiceCheck):string|null{
  }
  return null;
 }
+
+
+/**
+ * A manual exception is possible only for MISSING administrative evidence.
+ * This never waives a documented rate mismatch, a completed shift-report
+ * discrepancy, an unknown project, an unreadable invoice rate or prior invoices
+ * that could already claim the same project hours.
+ *
+ * The API must ALSO require affirmative confirmation by each authorized approver.
+ */
+export function canManuallyApproveMissingCrewEvidence(check:InvoiceCheck):boolean{
+ if(!check.projects.length)return false;
+ return check.projects.every(p=>{
+  const missingReport=p.plannedShifts===0||p.submittedShifts<p.plannedShifts;
+  const missingAgreement=p.rateStatus==='not_registered';
+  if(!missingReport&&!missingAgreement)return false;
+  if(p.projectId===null||p.status==='unknown_project')return false;
+  if(p.invoicedHours===null||!Number.isFinite(p.invoicedHours)||p.invoicedHours<=0)return false;
+  if(p.invoicedHourlyRate===null||p.invoicedHourlyRate===undefined||
+    !Number.isFinite(p.invoicedHourlyRate)||p.invoicedHourlyRate<=0)return false;
+  if(p.rateStatus==='difference'||p.rateStatus==='variable'||p.rateStatus==='missing_invoice_rate')return false;
+  if((p.previousInvoiceClaims?.length||0)>0||(p.cumulativeOverbilledHours||0)>0.05)return false;
+  // A complete actual report demonstrating a discrepancy may never be bypassed.
+  if(p.plannedShifts>0&&p.submittedShifts>=p.plannedShifts&&p.status==='difference')return false;
+  return true;
+ });
+}
