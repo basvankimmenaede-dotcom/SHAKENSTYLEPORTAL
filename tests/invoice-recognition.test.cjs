@@ -711,10 +711,10 @@ test('Rejected prior invoice does not produce false double-billed hours',()=>{
  const check=crewRateCheck({otherInvoices});
  assert.equal(check.projects[0].previousInvoiceClaims.length,0);
 });
-test('UI has direct archive link and explicit rejection reason guidance',()=>{
+test('UI has exact archive link and optional invoice rejection reason',()=>{
  const admin=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
  const inbox=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
- assert.match(admin,/Vul minimaal 8 tekens in/);
+ assert.match(admin,/Reden \(optioneel\)/);
  assert.ok(!admin.includes("window.confirm('Factuur afkeuren"));
  assert.match(inbox,/Bestaande factuur bekijken/);
  assert.match(inbox,/Als duplicaat archiveren/);
@@ -766,7 +766,7 @@ test('Archive and reject state update locally instead of reloading the full invo
  assert.match(review,/setHiddenEmailIds/);
  assert.match(approval,/setHiddenIds/);
  assert.match(approval,/invoiceDecisionOverlay/);
- assert.match(approval,/Afkeuren · reden invullen/);
+ assert.match(approval,/>Afkeuren<\/button>/);
  assert.match(review,/if\(payload.action==='archive'\)[\s\S]*?else router.refresh\(\)/);
 });
 test('Vercel Git autodeploy is disabled in pending release config',()=>{
