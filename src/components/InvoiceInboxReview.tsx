@@ -318,7 +318,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
  });
  return <section className="card invoiceReviewSection invoiceQueueSection">
   <div className="invoiceReviewHeading">
-   <div><h2>Nieuwe PDF's</h2><p>Open alleen de facturen die aandacht nodig hebben.</p></div>
+   <div><h2>Nieuwe facturen</h2><p>Open alleen de facturen die aandacht nodig hebben.</p></div>
    <span className="invoiceReviewCounter">{inboxRows.length} bijlagen</span>
   </div>
   {(error||notice)&&<div className={'invoiceReviewMessage '+(error?'error':'success')} role={error?'alert':'status'}>
