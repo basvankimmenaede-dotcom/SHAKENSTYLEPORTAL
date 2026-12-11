@@ -7266,3 +7266,6 @@ table td{font-size:12px}
  .invoiceQueueDetail .invoiceReviewFooter{justify-content:flex-start}
 }
 
+
+/* Workflow states are neutral: green is reserved for verified financial/shift checks. */
+.invoiceQueueFlag--neutral{background:#f0eeec;border-color:#e3ddd6;color:#62594f}

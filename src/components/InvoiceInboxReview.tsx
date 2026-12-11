@@ -372,9 +372,9 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
       </span>
       <span className="invoiceQueuePrice">{amount===null||amount===undefined?'Bedrag onbekend':auditEuro(Number(amount))}</span>
       <span className="invoiceQueueFlags">
-       {review?<span className="invoiceQueueFlag invoiceQueueFlag--success">
+       {review?<span className="invoiceQueueFlag invoiceQueueFlag--neutral">
         {review.classification==='receipt'?'Bonnetje':review.classification==='ignored'?'Niet relevant':'Bewijsstuk'}
-       </span>:item?.status==='linked'?<span className="invoiceQueueFlag invoiceQueueFlag--success">Gekoppeld</span>:
+       </span>:item?.status==='linked'?<span className="invoiceQueueFlag invoiceQueueFlag--neutral">Gekoppeld</span>:
         exactDuplicate?<span className="invoiceQueueFlag invoiceQueueFlag--danger">Dubbele factuur</span>:
         item?.status==='failed'?<span className="invoiceQueueFlag invoiceQueueFlag--danger">PDF mislukt</span>:
         !item?<span className="invoiceQueueFlag invoiceQueueFlag--warning">Nog uitlezen</span>:
