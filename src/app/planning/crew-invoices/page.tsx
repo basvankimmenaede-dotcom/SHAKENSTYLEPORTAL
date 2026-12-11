@@ -146,9 +146,10 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const billingMap=new Map((billingLinks.data||[]).map(e=>[e.supplier_invoice_id,e.id]));
  // Audit current inbound PDFs in memory, without overwriting linked or manually
  // corrected historical invoices. Queries for proposed shifts stay batched.
+ // Audit against the PDF itself. A wrong stored extraction amount must not
+ // make correct, fully reconciled PDF lines appear as an arithmetic failure.
  const auditMap=new Map((openPdfs.data||[]).map(e=>[e.id,
-  auditInvoiceText(String(e.text_preview||''),(e.project_numbers||[]) as string[],
-   e.total_amount===null?null:Number(e.total_amount))]));
+  auditInvoiceText(String(e.text_preview||''),(e.project_numbers||[]) as string[],null)]));
  const pendingForComparison=(openPdfs.data||[])
   .filter(e=>!e.linked_invoice_id&&e.suggested_crew_member_id&&Array.isArray(e.project_numbers)&&e.project_numbers.length)
   .map(e=>({
@@ -192,11 +193,15 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   const {text_preview:text,...safe}=e;
   const audit=auditMap.get(e.id)||null;
   if(e.linked_invoice_id)return safe;
+  const auditedGross=audit?.verifiedTotal&&audit.gross!==null?audit.gross:null;
+  const storedGross=e.total_amount===null?null:Number(e.total_amount);
+  const grossMismatch=auditedGross!==null&&storedGross!==null&&Math.abs(auditedGross-storedGross)>0.02;
+  const visibleGross=auditedGross??storedGross;
   const duplicateCandidates=registeredInvoices.filter(row=>String(row.invoice_number).toLowerCase()===
     String(e.invoice_number||'').toLowerCase());
   const exact=duplicateCandidates.find(row=>e.invoice_date===row.invoice_date
-   &&e.total_amount!==null&&row.total_amount!==null
-   &&Math.abs(Number(e.total_amount)-Number(row.total_amount))<0.01);
+   &&visibleGross!==null&&row.total_amount!==null
+   &&Math.abs(visibleGross-Number(row.total_amount))<0.01);
   const existing=exact||duplicateCandidates[0];
   const existingInvoice=existing?{
    id:existing.id,invoice_number:existing.invoice_number,status:existing.status,
@@ -210,7 +215,9 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
    supplierName:e.supplier_name||null,supplierEmail:fields.supplier_email?.value||null,
    detectedEmails:e.detected_emails||[],documentText:text||null
   },members);
-  return {...safe,existing_invoice:existingInvoice,suggested_crew_member_id:match.suggestedCrewMemberId,
+  return {...safe,total_amount:visibleGross,
+   recognition_total_amount:grossMismatch?storedGross:null,
+   existing_invoice:existingInvoice,suggested_crew_member_id:match.suggestedCrewMemberId,
    match_strength:match.strength,match_reason:match.reason,
    project_lines:audit?auditedClaims(e.project_lines,audit):e.project_lines,
    audit,preview_comparison:comparisons[e.id]||null};
