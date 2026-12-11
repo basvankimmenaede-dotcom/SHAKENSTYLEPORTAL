@@ -710,10 +710,10 @@ test('Rejected prior invoice does not produce false double-billed hours',()=>{
  const check=crewRateCheck({otherInvoices});
  assert.equal(check.projects[0].previousInvoiceClaims.length,0);
 });
-test('UI has direct archive link and explicit rejection reason guidance',()=>{
+test('UI has direct archive link and optional rejection reason',()=>{
  const admin=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
  const inbox=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
- assert.match(admin,/Vul minimaal 8 tekens in/);
+ assert.match(admin,/Je kunt zonder reden afkeuren/);
  assert.ok(!admin.includes("window.confirm('Factuur afkeuren"));
  assert.match(inbox,/Bestaande factuur bekijken/);
  assert.match(inbox,/Als duplicaat archiveren/);
@@ -771,4 +771,17 @@ test('Archive and reject state update locally instead of reloading the full invo
 test('Vercel Git autodeploy is disabled in pending release config',()=>{
  const config=JSON.parse(fs.readFileSync(path.join(__dirname,'../vercel.json'),'utf8'));
  assert.equal(config.git.deploymentEnabled,false);
+});
+
+
+test('Reject reason is optional in UI and API; emailed corrections still require 8 characters',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ const reject=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/reject/route.ts'),'utf8');
+ const correction=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/request-correction/route.ts'),'utf8');
+ assert.match(ui,/disabled=\{Boolean\(saving\)\|\|\(decision==='correct'&&reason\.trim\(\)\.length<8\)\}/);
+ assert.match(ui,/minLength=\{decision==='reject'\?undefined:8\}/);
+ assert.ok(!reject.includes('reason.length<8'));
+ assert.match(reject,/correction_reason:reason\|\|null/);
+ assert.match(reject,/if\(reason\.length>1500\)/);
+ assert.match(correction,/reason\.length<8/);
 });

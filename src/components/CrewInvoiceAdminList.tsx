@@ -194,19 +194,19 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      <div className="invoiceApprovalCorrection">
      {error&&<p className="invoiceProcessMessage error" role="alert">{error}</p>}
      <strong>{decision==='reject'?'Factuur afkeuren':'Correctie aanvragen bij de bartender'}</strong>
-     <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Waarom keur je deze factuur af?':'Wat moet de bartender aanpassen?'}</label>
-     <textarea autoFocus minLength={8} id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
+     <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Reden (optioneel)':'Wat moet de bartender aanpassen?'}</label>
+     <textarea autoFocus minLength={decision==='reject'?undefined:8} id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
       onChange={e=>setReason(e.target.value)}
-      placeholder={decision==='reject'?'Korte reden voor de administratie':'Welke uren, tarieven of onkosten moeten worden gecorrigeerd?'}/>
+      placeholder={decision==='reject'?'Niet verplicht':'Welke uren, tarieven of onkosten moeten worden gecorrigeerd?'}/>
      <div className="invoiceApprovalCorrectionFoot">
-      <small>{reason.trim().length<8?'Vul minimaal 8 tekens in om te bevestigen. ':
-       decision==='reject'?'Archiveren zonder e-mail; eventueel eerste akkoord vervalt.':
+      <small>{decision==='reject'?'Je kunt zonder reden afkeuren. De factuur gaat naar het archief; een eventueel eerste akkoord vervalt.':
+       reason.trim().length<8?'Beschrijf de correctie in minimaal 8 tekens.':
        'De bartender krijgt een correctiemail; het eerdere akkoord vervalt.'}</small>
       <div className="invoiceDecisionButtons">
        <button className="button secondary" type="button" disabled={Boolean(saving)}
         onClick={()=>{setSelected(null);setReason('');setError('')}}>Annuleren</button>
       <button className="button orange" type="button"
-       disabled={Boolean(saving)||reason.trim().length<8}
+       disabled={Boolean(saving)||(decision==='correct'&&reason.trim().length<8)}
        onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()})}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
       </div>
      </div>
