@@ -1,0 +1,122 @@
+/** Pure read-only accounting audit of textual PDFs. Never substitutes for worked-hour reports. */
+export type AuditKind='hours'|'kilometres'|'parking'|'goods'|'travel'|'other';
+export type AuditedLine={kind:AuditKind;description:string;quantity:number;unitPrice:number|null;net:number;vatRate:number|null;projectNumber:string|null;verified:boolean;source:string};
+export type InvoiceLineAudit={lines:AuditedLine[];hourlyRate:number|null;workHours:number|null;expenses:number|null;net:number|null;vat:number|null;gross:number|null;lineNet:number|null;verifiedTotal:boolean;warnings:string[];status:'verified_amounts'|'partial'|'unreadable'};
+const money=/€\s*(-?\d[\d.,]*)/g;
+function eur(value:string):number|null{
+ const raw=value.replace(/[^\d.,-]/g,'');if(!raw)return null;
+ const comma=raw.lastIndexOf(','),dot=raw.lastIndexOf('.');const i=Math.max(comma,dot);
+ const normalized=i>=0&&raw.length-i-1<=2?raw.slice(0,i).replace(/[.,]/g,'')+'.'+raw.slice(i+1):raw.replace(/[.,]/g,'');
+ const n=Number(normalized);return Number.isFinite(n)&&n>=0&&n<1e8?Math.round(n*100)/100:null;
+}
+const round=(v:number)=>Math.round((v+Number.EPSILON)*100)/100;
+function prices(s:string):number[]{return [...s.matchAll(money)].map(m=>eur(m[1])).filter((n):n is number=>n!==null);}
+function hours(s:string):number|null{
+ const m=s.match(/^(\d{1,3}):([0-5]\d)$/);if(m)return round(Number(m[1])+Number(m[2])/60);
+ const n=Number(s.replace(',','.'));return Number.isFinite(n)&&n>0&&n<=24?n:null;
+}
+function relevantProject(description:string,projects:string[]):string|null{
+ const matches=projects.filter(n=>new RegExp('(^|[^0-9])'+n+'([^0-9]|$)').test(description));
+ return matches.length===1?matches[0]:projects.length===1?projects[0]:null;
+}
+/** Only call amounts verified when EVERY row and the VAT and total math agree. */
+export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:number|null=null):InvoiceLineAudit{
+ const rows=(text||'').normalize('NFKC').split(/\r?\n/).map(x=>x.replace(/[\t ]+/g,' ').trim()).filter(Boolean).slice(0,1200);
+ const items:AuditedLine[]=[];const warnings:string[]=[];
+ const distinct=[...new Set(projects.filter(n=>/^\d{4,8}$/.test(n)))];
+ const totalStart=/^(?:subtotaal|totaal(?:bedrag)?\s*(?:excl|incl)|totaal\s*te\s*betalen|totaal\s*btw|btw\s*(?:hoog|laag)|\d{1,2}%\s*btw|total\s*(?:due|incl|excl))/i;
+ for(let i=0;i<rows.length;i++){
+  const row=rows[i];if(totalStart.test(row))continue;
+  const future=rows.slice(i+1,i+7);
+  const worked=row.match(/^(\d{1,3}:[0-5]\d)\s+(?:gewerkte\s*uren|worked\s*hours?)\b/i);
+  if(worked){
+   const quantity=hours(worked[1]);
+   const priceRow=future.find(x=>/^€\s*\d[\d.,]*\s+€\s*\d[\d.,]*\s+\d{1,2}\s*%\s*$/.test(x));
+   const vals=priceRow?prices(priceRow):[];const vat=priceRow?.match(/(\d{1,2})\s*%\s*$/);
+   if(quantity!==null&&vals.length>=2){
+    const valid=Math.abs(round(quantity*vals[0])-vals[1])<=0.02;
+    items.push({kind:'hours',description:'Gewerkte uren',quantity,unitPrice:vals[0],net:vals[1],
+     vatRate:vat?Number(vat[1]):null,projectNumber:relevantProject(row,distinct),verified:valid,source:row});
+    if(!valid)warnings.push('Uurtarief en subtotaal komen niet overeen bij '+row);
+   }else warnings.push('Urenregel niet volledig herkenbaar: '+row);
+   continue;
+  }
+  const item=row.match(/^(\d{1,5})\s*x\s+(.+)$/i);
+  if(item&&!/\b(?:factuur|betaling)\b/i.test(item[2])){
+   const quantity=Number(item[1]);
+   const priceRow=future.find(x=>/^€\s*\d[\d.,]*\s+€\s*\d[\d.,]*\s+\d{1,2}\s*%\s*$/.test(x));
+   const vals=priceRow?prices(priceRow):[];const vat=priceRow?.match(/(\d{1,2})\s*%\s*$/);
+   if(vals.length>=2){
+    const kind:AuditKind=/kilometer/i.test(item[2])?'kilometres':/parkeren|parking/i.test(item[2])?'parking':'goods';
+    const valid=Math.abs(round(quantity*vals[0])-vals[1])<=0.02;
+    items.push({kind,description:item[2].slice(0,100),quantity,unitPrice:vals[0],net:vals[1],
+     vatRate:vat?Number(vat[1]):null,projectNumber:relevantProject(row,distinct),verified:valid,source:row});
+    if(!valid)warnings.push('Onkostenregel klopt rekenkundig niet: '+row);
+   }else warnings.push('Onkostenregel niet volledig herkenbaar: '+row);
+   continue;
+  }
+  // Van Andel: 15.25 project | catering / Stuksprijs: €30 / €457.50 €553.58.
+  // Fixed parking is an expense even when it appears BEFORE the labor row.
+  const service=row.match(/^(\d{1,3}(?:[.,]\d{1,2})?)\s+(.+)$/);
+  if(service&&(
+     /\b(?:catering|bartend\w*|cocktail\w*|gewerkt|parkeren|parking|reistijd)\b/i.test(service[2])
+     ||(future.some(x=>/^(?:stuksprijs|uurtarief)/i.test(x))&&/\d{1,2}[.:][0-5]\d\s*[-–—]\s*\d{1,2}[.:][0-5]\d/.test(service[2]))
+    )&&!/^(?:datum|factuur)/i.test(service[2])){
+   const quantity=hours(service[1]);if(quantity===null)continue;
+   const desc=service[2];const inline=prices(desc);
+   const unitLine=future.find(x=>/^(?:stuksprijs|uurtarief|prijs per)/i.test(x));
+   const unit=unitLine?prices(unitLine)[0]??null:null;
+   const netLine=future.find(x=>/^€\s*\d[\d.,]*\s+€\s*\d[\d.,]*\s*$/.test(x));
+   const vals=inline.length>=2?inline:netLine?prices(netLine):[];
+   const net=vals[0]??null;
+   if(net!==null){
+    const kind:AuditKind=/parkeren|parking/i.test(desc)?'parking':/reistijd/i.test(desc)?'travel':'hours';
+    const valid=kind!=='hours'&&quantity===1?true:unit!==null&&Math.abs(round(quantity*unit)-net)<=0.02;
+    items.push({kind,description:desc.replace(/€.*$/,'').trim().slice(0,120),quantity,
+     unitPrice:kind!=='hours'&&quantity===1?net:unit,net,vatRate:null,
+     projectNumber:relevantProject(desc,distinct),verified:valid,source:row});
+    if(!valid)warnings.push('Tarief niet bewezen voor '+desc.slice(0,70));
+   }
+  }
+ }
+ const subtotalRow=rows.find(x=>/^(?:subtotaal|totaal(?:bedrag)?\s*excl\.?\s*(?:btw)?|total\s*excl)/i.test(x));
+ const net=subtotalRow?prices(subtotalRow).slice(-1)[0]??null:null;
+ const grossRow=rows.find(x=>/^(?:totaal(?:bedrag)?\s*(?:incl\.?\s*(?:btw)?|te\s*betalen)|totaal\s*€|total\s*(?:due|incl))/i.test(x));
+ const gross=grossRow?prices(grossRow).slice(-1)[0]??null:reportedGross;
+ const vatRows=rows.filter(x=>/^(?:\d{1,2}%\s*btw|btw\s*(?:hoog|laag)|totaal\s*btw|btw\s*\(?\d{1,2}%\)?)/i.test(x));
+ const vat=vatRows.length?round(vatRows.reduce((sum,row)=>sum+(prices(row).slice(-1)[0]||0),0)):null;
+ const sum=items.length?round(items.reduce((total,row)=>total+row.net,0)):null;
+ const netVerified=net!==null&&sum!==null&&Math.abs(net-sum)<=0.02;
+ if(!netVerified&&items.length)warnings.push('Som van factuurregels wijkt af van het subtotaal, of het subtotaal ontbreekt.');
+ const grossVerified=net!==null&&vat!==null&&gross!==null&&Math.abs(round(net+vat)-gross)<=0.02;
+ if(!grossVerified&&items.length)warnings.push('Factuurtotaal of btw is niet volledig te verifiëren.');
+ if(reportedGross!==null&&gross!==null&&Math.abs(reportedGross-gross)>0.02)
+  warnings.push('Uitgelezen factuurbedrag wijkt af van het berekende totaal.');
+ const work=items.filter(x=>x.kind==='hours');const rates=work.map(x=>x.unitPrice);
+ const rate=work.length>0&&rates.every(x=>x!==null&&Math.abs((x||0)-(rates[0]||0))<0.01)
+  &&work.every(x=>x.verified)?rates[0]:null;
+ const expenses=items.filter(x=>x.kind!=='hours');
+ if(work.some(x=>x.projectNumber===null))warnings.push('Niet alle werkuren hebben een bevestigd projectnummer.');
+ if(expenses.some(x=>!x.verified))warnings.push('Niet alle onkosten zijn rekenkundig bevestigd.');
+ const verifiedTotal=items.length>0&&items.every(x=>x.verified)&&netVerified&&grossVerified
+  &&(reportedGross===null||gross===null||Math.abs(reportedGross-gross)<=0.02);
+ return {lines:items,hourlyRate:rate,
+  workHours:work.length&&work.every(x=>x.verified)?round(work.reduce((s,x)=>s+x.quantity,0)):null,
+  expenses:expenses.length&&expenses.every(x=>x.verified)?round(expenses.reduce((s,x)=>s+x.net,0)):null,
+  net,vat,gross,lineNet:sum,verifiedTotal,warnings,
+  status:!items.length?'unreadable':verifiedTotal?'verified_amounts':'partial'};
+}
+/** Use only independently verified invoice rows to prefill a project. No guessing from planning. */
+export function auditedProjectValues(audit:InvoiceLineAudit,projectNumber:string):
+ {work_hours:number|null;hourly_rate:number|null;expenses_amount:number|null}|null{
+ if(!audit.verifiedTotal)return null;
+ const work=audit.lines.filter(x=>x.kind==='hours'&&x.projectNumber===projectNumber);
+ const cost=audit.lines.filter(x=>x.kind!=='hours'&&x.projectNumber===projectNumber);
+ if(!work.length&&!cost.length)return null;
+ const rates=work.map(x=>x.unitPrice);
+ return {
+  work_hours:work.length&&work.every(x=>x.verified)?round(work.reduce((s,x)=>s+x.quantity,0)):null,
+  hourly_rate:work.length&&rates.every(x=>x!==null&&Math.abs((x||0)-(rates[0]||0))<0.01)?rates[0]:null,
+  expenses_amount:cost.length&&cost.every(x=>x.verified)?round(cost.reduce((s,x)=>s+x.net,0)):null
+ };
+}
