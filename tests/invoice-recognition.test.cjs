@@ -851,3 +851,10 @@ test('1x fixed-price services do not establish paid work hours',()=>{
  assert.equal(auditInvoiceText(s,['11071'],120).workHours,null);
  assert.equal(recognizeInvoiceProjects(s,'invoice.pdf',['11071']).lines[0].work_hours,null);
 });
+
+test('Never call totals verified when the source PDF itself lacks a total',()=>{
+ const stripped=monamFixture.replace('Totaal € 487,26','');
+ const result=auditInvoiceText(stripped,['11059'],487.26);
+ assert.equal(result.verifiedTotal,false);
+ assert.equal(result.status,'partial');
+});

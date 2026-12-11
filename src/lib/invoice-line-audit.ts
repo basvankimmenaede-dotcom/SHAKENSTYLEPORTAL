@@ -82,7 +82,7 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
  const subtotalRow=rows.find(x=>/^(?:subtotaal|totaal(?:bedrag)?\s*excl\.?\s*(?:btw)?|total\s*excl)/i.test(x));
  const net=subtotalRow?prices(subtotalRow).slice(-1)[0]??null:null;
  const grossRow=rows.find(x=>/^(?:totaal(?:bedrag)?\s*(?:incl\.?\s*(?:btw)?|te\s*betalen)|totaal\s*€|total\s*(?:due|incl))/i.test(x));
- const gross=grossRow?prices(grossRow).slice(-1)[0]??null:reportedGross;
+ const gross=grossRow?prices(grossRow).slice(-1)[0]??null:null; // never trust a form value as missing PDF evidence
  const vatRows=rows.filter(x=>/^(?:\d{1,2}%\s*btw|btw\s*(?:hoog|laag)|totaal\s*btw|btw\s*\(?\d{1,2}%\)?)/i.test(x));
  const vat=vatRows.length?round(vatRows.reduce((sum,row)=>sum+(prices(row).slice(-1)[0]||0),0)):null;
  const sum=items.length?round(items.reduce((total,row)=>total+row.net,0)):null;
