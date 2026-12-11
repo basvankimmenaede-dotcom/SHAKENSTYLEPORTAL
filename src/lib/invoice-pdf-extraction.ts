@@ -4,6 +4,7 @@ import {readInvoicePdfText,recognizeInvoiceText} from '@/lib/local-invoice-reade
 import {recognizeCrewInvoiceProjects} from '@/lib/invoice-project-directory';
 import {findCrewInvoiceMatch} from '@/lib/crew-invoice-matching';
 import {recognizeReceiptText} from '@/lib/receipt-recognition';
+import {auditInvoiceText} from '@/lib/invoice-line-audit';
 
 type Attachment={path:string;filename:string;size:number};
 type RecognitionOptions={force?:boolean};
@@ -46,6 +47,11 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
    const receipt=recognizeReceiptText(text);
    const likelyShop=receipt.supplierName&&/^(Lidl|Albert Heijn|Jumbo|Aldi|PLUS|HEMA|Kruidvat|Etos|Hanos|Makro|Dirk|Hoogvliet)$/.test(receipt.supplierName);
    const projects=await recognizeCrewInvoiceProjects(text,base.filename);
+   const financialAudit=auditInvoiceText(text,projects.numbers);
+   const auditedGross=financialAudit.verifiedTotal?financialAudit.gross:null;
+   const finalAmount=likelyShop?(receipt.total??fields.total_amount):(auditedGross??fields.total_amount);
+   const correctedAmount=auditedGross!==null&&fields.total_amount!==null
+    &&Math.abs(auditedGross-fields.total_amount)>0.02;
    const match=findCrewInvoiceMatch({
     supplierName:fields.supplier_name,supplierEmail:fields.supplier_email,
     detectedEmails:fields.detected_emails,documentText:fields.raw_text
@@ -54,7 +60,8 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
     likelyShop?'Mogelijke kassabon van '+receipt.supplierName+'. Kies eventueel Bonnetje / projectkosten in plaats van een nieuwe factuur.':null,
     !fields.invoice_number?'Factuurnummer niet gevonden.':null,
     !fields.invoice_date?'Factuurdatum controleren.':null,
-    fields.total_amount===null?'Totaalbedrag controleren.':null,
+    finalAmount===null?'Totaalbedrag controleren.':null,
+    correctedAmount?'Oorspronkelijke bedragherkenning wijkt af; factuurregels en btw zijn rekenkundig geverifieerd.':null,
     ...projects.notes,
     'SHAKENSTYLE PDF-herkenning; controleer de velden met het origineel.',
     match.strength!=='strong'?match.reason:null
@@ -62,9 +69,10 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
    const {error}=await admin.from('invoice_pdf_extractions').upsert({
     ...base,processing_provider:'pdf_text',
     invoice_number:fields.invoice_number,invoice_date:fields.invoice_date||receipt.date,
-    total_amount:likelyShop?(receipt.total??fields.total_amount):fields.total_amount,
+    total_amount:finalAmount,
     supplier_name:likelyShop?receipt.supplierName:fields.supplier_name,
-    detected_emails:fields.detected_emails,ai_fields:fields.ai_fields,
+    detected_emails:fields.detected_emails,ai_fields:auditedGross!==null&&!likelyShop
+     ?{...fields.ai_fields,total_amount:{value:String(auditedGross),confidence:0.98}}:fields.ai_fields,
     ai_confidence:null,text_preview:text.slice(0,12000),
     project_numbers:projects.numbers,project_lines:projects.lines,
     status:'needs_review',suggested_crew_member_id:match.suggestedCrewMemberId,
