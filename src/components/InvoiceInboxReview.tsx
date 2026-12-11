@@ -4,7 +4,7 @@ import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import type {InvoiceLineAudit} from '@/lib/invoice-line-audit';
 import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
-import {FileText,RefreshCw,AlertCircle,Link2} from 'lucide-react';
+import {FileText,RefreshCw,AlertCircle,Link2,ChevronDown} from 'lucide-react';
 import InvoiceAttachmentDecision,{type AttachmentReview} from './InvoiceAttachmentDecision';
 import {INVOICE_SUPPLIER_CATEGORIES,INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory,type InvoiceSupplier} from '@/lib/invoice-suppliers';
 
@@ -250,7 +250,9 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       <Link2 size={15}/> {partyType==='crew'?'Koppelen aan bartender':'Koppelen aan leverancier'}</button>}
    </div>
   </>}
-  {!linked&&<InvoiceAttachmentDecision item={item} review={null} linkedOptions={linkedOptions} canManage={canManage} run={run} busy={busy}/>}
+  {!linked&&<details className="invoiceQueueMore"><summary>Andere actie: bonnetje of duplicaat</summary>
+   <InvoiceAttachmentDecision item={item} review={null} linkedOptions={linkedOptions} canManage={canManage} run={run} busy={busy}/>
+  </details>}
  </div>;
 }
 export default function InvoiceInboxReview({emails,extractions,reviews,members,suppliers,canManage}:{
@@ -270,7 +272,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
   const timer=window.setTimeout(()=>setNotice(''),5000);
   return ()=>window.clearTimeout(timer);
  },[notice]);
- const [expanded,setExpanded]=useState<string|null>(emails.length===1?emails[0].id:null);
+ const [expanded,setExpanded]=useState<string|null>(null);
  const [preview,setPreview]=useState<{id:string;index:number;filename:string}|null>(null);
  const openPdf=(id:string,index:number,filename:string)=>setPreview({id,index,filename});
  const router=useRouter();
@@ -302,60 +304,117 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
   }
   finally{setBusy(null);}
  }
+
  const visibleEmails=emails.filter(mail=>!hiddenEmailIds.has(mail.id));
- return <section className="card invoiceReviewSection">
+ // Render one selectable row for EVERY attachment, not one huge email card
+ // containing all PDFs. Email-level archiving still acts on the entire email.
+ const inboxRows=visibleEmails.flatMap(mail=>{
+  const docs=extractions.filter(x=>x.message_id===mail.id);
+  if(mail.attachments?.length)return mail.attachments.map((file,index)=>({
+   mail,item:docs.find(x=>x.attachment_index===index)||null,index,filename:file.filename
+  }));
+  if(docs.length)return docs.map(item=>({mail,item,index:item.attachment_index,filename:item.filename}));
+  return [{mail,item:null,index:-1,filename:'Geen PDF-bijlage'}];
+ });
+ return <section className="card invoiceReviewSection invoiceQueueSection">
   <div className="invoiceReviewHeading">
-   <div><h2>Binnengekomen facturen & bonnetjes</h2><p>Controleer elke PDF afzonderlijk: koppel een factuur, bewaar een bonnetje als mogelijke projectkosten of archiveer een bewijsstuk/duplicaat.</p></div>
-   <span className="invoiceReviewCounter">{visibleEmails.length} e-mails</span>
+   <div><h2>Nieuwe PDF's</h2><p>Open alleen de facturen die aandacht nodig hebben.</p></div>
+   <span className="invoiceReviewCounter">{inboxRows.length} bijlagen</span>
   </div>
   {(error||notice)&&<div className={'invoiceReviewMessage '+(error?'error':'success')} role={error?'alert':'status'}>
    <span>{error||notice}</span>
-   {duplicateLink&&<Link href={duplicateLink}>Bekijk exact deze bestaande factuur</Link>}
+   {duplicateLink&&<Link href={duplicateLink}>Bekijk bestaande factuur</Link>}
   </div>}
-  {!visibleEmails.length?<p className="invoiceReviewEmpty">Geen openstaande facturen</p>:
-   <div className="invoiceReviewList">{visibleEmails.map(mail=>{
+  {!inboxRows.length?<p className="invoiceReviewEmpty">Geen inkomende documenten</p>:
+   <div className="invoiceReviewList invoiceQueueList">{inboxRows.map(row=>{
+    const {mail,item,index,filename}=row;
     const documents=extractions.filter(x=>x.message_id===mail.id);
-    const handled=documents.filter(x=>x.linked_invoice_id||reviews.some(r=>r.extraction_id===x.id)).length;
     const options=documents.filter(x=>x.linked_invoice_id).map(x=>({id:x.linked_invoice_id!,filename:x.filename}));
-    const duplicateDocument=documents.find(x=>x.status!=='linked'&&x.existing_invoice?.exact_match);
-    const hasPdf=Array.isArray(mail.attachments)&&mail.attachments.length>0;
-    const isExpanded=expanded===mail.id;
-    return <article className="invoiceReviewItem" key={mail.id}>
-      <button type="button" className="invoiceReviewItemHeader" onClick={()=>setExpanded(isExpanded?null:mail.id)} aria-expanded={isExpanded}>
-       <span className="invoiceReviewItemSubject"><strong>{mail.subject||'Zonder onderwerp'}</strong><small>{mail.sender||'Afzender onbekend'}</small></span>
-       <span className="invoiceReviewItemMeta">{displayDate(mail.received_at)}</span>
-       <span className="invoiceReviewItemMeta">{mail.attachments?.length||0} PDF</span>
-       <span className={'invoiceReviewStatus '+(duplicateDocument?'warning':handled===mail.attachments?.length?'linked':'')}>
-        {duplicateDocument?'Dubbel: '+duplicateDocument.invoice_number:
-         handled===mail.attachments?.length?'Alle bijlagen verwerkt':
-         handled?'Deels verwerkt ('+handled+'/'+mail.attachments?.length+')':
-         documents.every(x=>x.status==='failed')?'Controle nodig':'Uitgelezen'}
-       </span>
-       <span className="invoiceReviewChevron">{isExpanded?'−':'+'}</span>
-      </button>
-      {isExpanded&&<div className="invoiceReviewExpanded">
-       {error&&errorEmailId===mail.id&&<p className="invoiceReviewMessage error" role="alert">
-        {error} {duplicateLink&&<Link href={duplicateLink}>Bestaande factuur bekijken</Link>}</p>}
-       {mail.error_message&&<p className="invoiceReviewHint">{mail.error_message}</p>}
-       {!hasPdf?<p className="muted">Geen bruikbare PDF-bijlage gevonden.</p>:<>
-        {!documents.length&&<div className="invoiceReviewUnprocessed">
-         <span>Deze PDF is ontvangen. Herken de gegevens automatisch uit de PDF of vul ze handmatig in.</span>
-         <div className="invoicePdfUnprocessedActions">{mail.attachments.map((file,i)=><button type="button" className="button secondary" key={i} onClick={()=>openPdf(mail.id,i,file.filename)}>PDF bekijken</button>)}
-         {canManage&&mail.attachments.map((file,i)=><button key={i} className="button secondary" disabled={Boolean(busy)} type="button" onClick={()=>run(mail.id,{action:'prepare',attachmentIndex:i})}>Handmatig {mail.attachments.length>1?String(i+1):'invullen'}</button>)}
-         {canManage&&<button className="button orange" disabled={Boolean(busy)} type="button" onClick={()=>run(mail.id,{action:'extract'})}><RefreshCw size={15}/> {busy===mail.id?'Verwerken…':'Automatisch herkennen'}</button>}</div>
-        </div>}
-        {documents.map(item=><ExtractedInvoice key={item.id+':'+(item.processed_at||'')} item={item}
-         review={reviews.find(r=>r.extraction_id===item.id)||null} linkedOptions={options}
-         members={members} suppliers={suppliers} canManage={canManage} run={run} busy={Boolean(busy)} openPdf={openPdf}/>)}
-        {canManage&&documents.length>0&&documents.every(x=>x.status==='failed')&&<button className="button secondary" disabled={Boolean(busy)} type="button" onClick={()=>run(mail.id,{action:'extract'})}><RefreshCw size={15}/> Opnieuw automatisch herkennen</button>}
-       </>}
-       {canManage&&<div className="invoiceEmailArchiveAction">
+    const review=item?reviews.find(r=>r.extraction_id===item.id)||null:null;
+    const rowKey=item?.id||mail.id+':'+index;
+    const isExpanded=expanded===rowKey;
+    const exactDuplicate=Boolean(item?.existing_invoice?.exact_match);
+    const billed=item?.audit?.workHours??(
+      item?.project_lines?.length&&item.project_lines.every(line=>line.work_hours!==null)
+       ?item.project_lines.reduce((sum,line)=>sum+Number(line.work_hours||0),0):null
+    );
+    const displayName=item?.suggested_crew_member_id
+     ?members.find(m=>m.id===item.suggested_crew_member_id)?.full_name
+     :null;
+    const name=displayName||item?.supplier_name||mail.subject||filename;
+    const projects=(item?.project_numbers||[]).map(n=>'#'+n).join(' · ');
+    const audit=item?.audit;
+    const amountMismatch=Boolean(audit?.gross!==null&&audit?.gross!==undefined
+      &&item?.total_amount!==null&&item?.total_amount!==undefined
+      &&Math.abs(audit.gross-item.total_amount)>0.02);
+    const financialTone=amountMismatch?'danger':audit?.verifiedTotal?'success':'warning';
+    const financialLabel=amountMismatch?'Bedrag wijkt af':audit?.verifiedTotal?'Bedrag klopt':'Bedrag controleren';
+    const checks=item?.preview_comparison?.projects||[];
+    const shiftDifference=checks.some(p=>p.status==='difference'||p.rateStatus==='difference'
+      ||(p.cumulativeOverbilledHours||0)>0.05);
+    const shiftMatch=checks.length>0&&checks.every(p=>p.status==='match'&&p.rateStatus==='match');
+    const shiftTone=shiftDifference?'danger':shiftMatch?'success':'warning';
+    const shiftLabel=shiftDifference?'Uren / tarief afwijken':shiftMatch?'Uren kloppen':
+      checks.some(p=>p.status==='missing_report')?'Rapport ontbreekt':
+      checks.length?'Uren controleren':'Rapport onbekend';
+    const amount=item?.total_amount;
+    return <article className="invoiceReviewItem invoiceQueueItem" key={rowKey}>
+     <button type="button" className="invoiceReviewItemHeader invoiceQueueRow"
+      aria-expanded={isExpanded} aria-controls={'invoice-queue-'+rowKey}
+      onClick={()=>setExpanded(isExpanded?null:rowKey)}>
+      <span className="invoiceQueueIdentity">
+       <strong>{name}</strong>
+       <small>{item?.invoice_number||filename}{item?.invoice_number?' · '+filename:''}</small>
+      </span>
+      <span className="invoiceQueueProject">
+       <strong>{projects||'Project onbekend'}</strong>
+       <small>{billed===null||billed===undefined?'Uren onbekend':auditQty(billed)+' uur'}</small>
+      </span>
+      <span className="invoiceQueuePrice">{amount===null||amount===undefined?'Bedrag onbekend':auditEuro(Number(amount))}</span>
+      <span className="invoiceQueueFlags">
+       {review?<span className="invoiceQueueFlag invoiceQueueFlag--success">
+        {review.classification==='receipt'?'Bonnetje':review.classification==='ignored'?'Niet relevant':'Bewijsstuk'}
+       </span>:item?.status==='linked'?<span className="invoiceQueueFlag invoiceQueueFlag--success">Gekoppeld</span>:
+        exactDuplicate?<span className="invoiceQueueFlag invoiceQueueFlag--danger">Dubbele factuur</span>:
+        item?.status==='failed'?<span className="invoiceQueueFlag invoiceQueueFlag--danger">PDF mislukt</span>:
+        !item?<span className="invoiceQueueFlag invoiceQueueFlag--warning">Nog uitlezen</span>:
+        <>
+         <span className={'invoiceQueueFlag invoiceQueueFlag--'+financialTone}>{financialLabel}</span>
+         <span className={'invoiceQueueFlag invoiceQueueFlag--'+shiftTone}>{shiftLabel}</span>
+        </>}
+      </span>
+      <ChevronDown className={'invoiceCompactChevron '+(isExpanded?'open':'')} size={16}/>
+     </button>
+     {isExpanded&&<div id={'invoice-queue-'+rowKey} className="invoiceReviewExpanded invoiceQueueDetail">
+      <div className="invoiceQueueEmailMeta">{mail.subject||filename} · {mail.sender||'Afzender onbekend'} · {displayDate(mail.received_at)}
+       {mail.attachments?.length>1?' · '+mail.attachments.length+' bijlagen in deze e-mail':''}
+      </div>
+      {error&&errorEmailId===mail.id&&<p className="invoiceReviewMessage error" role="alert">
+       {error} {duplicateLink&&<Link href={duplicateLink}>Bekijk bestaande factuur</Link>}
+      </p>}
+      {mail.error_message&&<p className="invoiceReviewHint">{mail.error_message}</p>}
+      {item?<ExtractedInvoice key={item.id+':'+(item.processed_at||'')} item={item}
+        review={review} linkedOptions={options} members={members} suppliers={suppliers}
+        canManage={canManage} run={run} busy={Boolean(busy)} openPdf={openPdf}/>:
+       <div className="invoiceReviewUnprocessed">
+        <span>Deze bijlage is nog niet uitgelezen.</span>
+        <div className="invoicePdfUnprocessedActions">
+         {index>=0&&<button type="button" className="button secondary" onClick={()=>openPdf(mail.id,index,filename)}>PDF bekijken</button>}
+         {canManage&&index>=0&&<button type="button" className="button secondary" disabled={Boolean(busy)}
+          onClick={()=>run(mail.id,{action:'prepare',attachmentIndex:index})}>Handmatig invullen</button>}
+         {canManage&&<button type="button" className="button orange" disabled={Boolean(busy)}
+          onClick={()=>run(mail.id,{action:'extract'})}><RefreshCw size={14}/> Automatisch herkennen</button>}
+        </div>
+       </div>}
+      {canManage&&<details className="invoiceQueueMore invoiceQueueEmailMore">
+       <summary>E-mail archiveren{mail.attachments?.length>1?' (alle bijlagen)':''}</summary>
+       <div className="invoiceEmailArchiveAction">
         {archiveTarget===mail.id?
          <div className="invoiceArchiveInlineEditor">
-          <label htmlFor={'archive-reason-'+mail.id}>Waarom wil je deze e-mail archiveren?</label>
-          <input id={'archive-reason-'+mail.id} autoFocus className="input"
-           placeholder="Bijv. dubbele factuur, niet voor SHAKENSTYLE"
-           maxLength={250} value={archiveReason} onChange={e=>setArchiveReason(e.target.value)}/>
+          <label htmlFor={'archive-reason-'+rowKey}>Archiefreden</label>
+          <input id={'archive-reason-'+rowKey} autoFocus className="input"
+           placeholder="Bijv. dubbele factuur" maxLength={250}
+           value={archiveReason} onChange={e=>setArchiveReason(e.target.value)}/>
           <div className="invoiceArchiveInlineActions">
            <button type="button" className="button secondary" disabled={Boolean(busy)||archiveReason.trim().length<5}
             onClick={()=>void run(mail.id,{action:'archive',reason:archiveReason.trim()})}>
@@ -365,14 +424,16 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
           </div>
           <small>Minimaal 5 tekens. De originele PDF blijft bewaard.</small>
          </div>:
-         <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={()=>{
+         <button type="button" className="button secondary" disabled={Boolean(busy)}
+          onClick={()=>{
            setArchiveTarget(mail.id);
-           setArchiveReason(duplicateDocument?.existing_invoice?.exact_match?'Duplicaat van factuur '+duplicateDocument.invoice_number:'');
+           setArchiveReason(exactDuplicate?'Duplicaat van factuur '+item!.invoice_number:'');
            setError('');
-         }}>E-mail archiveren</button>}
-        {archiveTarget!==mail.id&&<small>Voor dubbele of niet-relevante e-mails. De originele PDF blijft bewaard.</small>}
-       </div>}
-      </div>}
+          }}>E-mail archiveren</button>}
+        {mail.attachments?.length>1&&<small>Let op: deze actie verplaatst alle bijlagen van de e-mail.</small>}
+       </div>
+      </details>}
+     </div>}
     </article>;
    })}</div>}
    {preview&&<div className="invoicePdfOverlay" role="dialog" aria-modal="true" aria-label={'Factuur bekijken: '+preview.filename}>

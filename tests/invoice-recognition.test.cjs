@@ -907,3 +907,32 @@ test('Invoice overview distinguishes financial verification, correction and miss
  assert.match(page,/recognition_total_amount/);
  assert.match(page,/auditInvoiceText\(String\(e\.text_preview\|\|''\),\(e\.project_numbers\|\|\[\]\) as string\[\],null\)/);
 });
+
+
+test('Compact invoice inbox renders one collapsed row per PDF and only loads details on expand',()=>{
+ const s=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
+ assert.match(s,/const inboxRows=visibleEmails\.flatMap/);
+ assert.match(s,/mail\.attachments\.map\(\(file,index\)/);
+ assert.match(s,/const \[expanded,setExpanded\]=useState<string\|null>\(null\)/);
+ assert.match(s,/isExpanded&&<div id=\{'invoice-queue-'/);
+ assert.match(s,/Andere actie: bonnetje of duplicaat/);
+ assert.match(s,/E-mail archiveren/);
+ assert.match(s,/Koppelen aan bartender/);
+});
+test('Reject remains optional while corrective email requires a reason',()=>{
+ const c=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/reject/route.ts'),'utf8');
+ assert.match(c,/decision==='correct'&&reason\.trim\(\)\.length<8/);
+ assert.match(c,/Reden \(optioneel\)/);
+ assert.ok(!api.includes('reason.length<8'));
+});
+test('Compact invoice rows preserve amount and shift error color distinctions',()=>{
+ const s=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
+ const css=fs.readFileSync(path.join(__dirname,'../src/app/globals.css'),'utf8');
+ assert.match(s,/invoiceQueueFlag--/);
+ assert.match(s,/amountMismatch\?'danger'/);
+ assert.match(s,/shiftDifference\?'danger'/);
+ assert.match(css,/\.invoiceQueueFlag--success/);
+ assert.match(css,/\.invoiceQueueFlag--warning/);
+ assert.match(css,/\.invoiceQueueFlag--danger/);
+});

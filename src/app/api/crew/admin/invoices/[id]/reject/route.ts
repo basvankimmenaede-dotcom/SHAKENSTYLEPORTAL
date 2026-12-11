@@ -32,7 +32,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  if(!uuidPattern.test(id))return NextResponse.json({error:'Ongeldige factuur.'},{status:400});
  const body=await request.json().catch(()=>null);
  const reason=typeof body?.reason==='string'?body.reason.trim():'';
- if(reason.length<8||reason.length>1500)return NextResponse.json({error:'Geef een afkeuringsreden van 8-1500 tekens.'},{status:400});
+ if(reason.length>1500)return NextResponse.json({error:'Een eventuele afkeuringsreden mag maximaal 1500 tekens zijn.'},{status:400});
  const db=createAdminClient();
  const [{data:invoice,error:loadError},config]=await Promise.all([
   db.from('crew_invoices').select('id,status,invoice_number,approved_first_by,approved_second_by,approval_policy_one,approval_policy_two,forward_attempted_at,forwarded_at').eq('id',id).maybeSingle(),
@@ -44,7 +44,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   return NextResponse.json({error:'Afkeuren is bij deze factuur niet toegestaan. Controleer of deze al definitief is goedgekeurd of jouw account de juiste rechten heeft.'},{status:403});
  }
  let update=db.from('crew_invoices').update({
-  status:'rejected',correction_reason:reason,correction_notified_at:null,
+  status:'rejected',correction_reason:reason||null,correction_notified_at:null,
   approved_first_by:null,updated_at:new Date().toISOString()
  }).eq('id',id).eq('status',invoice.status).is('approved_second_by',null)
   .is('forward_attempted_at',null).is('forwarded_at',null);
@@ -56,7 +56,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  }
  const {error:auditError}=await db.from('invoice_approval_audit').insert({
   invoice_id:id,actor_id:user.id,action:'rejected',
-  description:'Factuur afgekeurd en eerder eerste akkoord ingetrokken. Reden: '+reason
+  description:reason?'Factuur afgekeurd en eerder eerste akkoord ingetrokken. Reden: '+reason:'Factuur afgekeurd zonder opgegeven reden.'
  });
  if(auditError)console.error('Invoice rejection audit failed',auditError.message);
  return NextResponse.json({ok:true,message:'Factuur afgekeurd en in het archief geplaatst. Er is geen e-mail verstuurd.'});

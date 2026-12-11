@@ -233,8 +233,8 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const searchQuery=search?'&q='+encodeURIComponent(search):'';
  return <main className="container invoiceOfficePage">
   <section className="hero"><div>
-   <h1>Inkomende facturen</h1>
-   <p>Bartenderfacturen vergelijken we met shiftrapporten; overige leveranciersfacturen controleren we op leverancier, kostensoort en eventueel project. Twee accounts keuren goed.</p>
+   <h1>Factuurcontrole</h1>
+   <p>Facturen controleren, koppelen en goedkeuren op één plek.</p>
    <p>Mailbox: <strong>{imapResult.data?.username||'Nog geen mailbox'}</strong> ·
      {imapResult.data?.enabled?' automatisch ophalen actief':' handmatig ophalen'}.</p>
   </div>
@@ -252,7 +252,10 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
    <button className="button secondary" type="submit">Zoeken</button>
    {search&&<Link className="button secondary" href={'/planning/crew-invoices?view='+view}>Wissen</Link>}
   </form>
-  <div className="invoiceManualActions"><InvoiceSupplierQuickAdd canManage={canManage}/><InvoiceManualSupplierAdd suppliers={suppliers} canManage={canManage}/></div>
+  <details className="invoiceOfficeTools">
+   <summary>Handmatig toevoegen</summary>
+   <div className="invoiceManualActions"><InvoiceSupplierQuickAdd canManage={canManage}/><InvoiceManualSupplierAdd suppliers={suppliers} canManage={canManage}/></div>
+  </details>
   {view==='archive'?<>
    <div className="invoiceSectionHeader"><h2>Afgehandelde en afgekeurde facturen</h2>
     <span>{invoicesResult.count||0} facturen · 25 per pagina</span></div>
@@ -271,7 +274,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
    {pager(view,page,visibleInvoices.length,searchQuery)}
   </>:<>
    <section className="invoiceOfficeInbox">
-    <div className="invoiceSectionHeader"><h2>Nog te verwerken e-mails</h2>
+    <div className="invoiceSectionHeader"><h2>Binnengekomen facturen</h2>
      <span>{inboxResult?.count||0} openstaand</span></div>
     <InvoiceInboxReview emails={emailRows.map(m=>({...m,attachments:Array.isArray(m.attachments)?m.attachments as {filename:string;path:string;size:number}[]:[]}))}
      extractions={extractRows} reviews={(attachmentReviews.data||[]) as import('@/components/InvoiceAttachmentDecision').AttachmentReview[]} members={members} suppliers={suppliers} canManage={canManage}/>
@@ -282,7 +285,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     </div>:null}
    </section>
    <section className="invoiceOfficePending">
-    <div className="invoiceSectionHeader"><h2>Gekoppeld · wacht op controle</h2>
+    <div className="invoiceSectionHeader"><h2>Wacht op goedkeuring</h2>
      <span>{invoicesResult.count||0} facturen</span></div>
     <CrewInvoiceAdminList highlightedInvoiceId={query.invoice||null} invoices={visibleInvoices} comparisons={comparisons}
      canManage={canManage} currentUserId={session.user.id} approvers={approvers}

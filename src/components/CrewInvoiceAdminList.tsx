@@ -115,7 +115,9 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      </span>
      <span className="invoiceCompactAmount">{inv.total_amount===null?'Bedrag onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</span>
      <span className="invoiceCompactFlags">
-      <span className={'invoiceCompactComparison '+(needsAttention?'attention':review.status==='match'?'match':'')}>{comparisonLabel}</span>
+      <span className={'invoiceCompactComparison '+(
+     review.status==='difference'||review.projects.some(p=>p.rateStatus==='difference'||(p.cumulativeOverbilledHours||0)>0.05)
+      ?'danger':needsAttention?'attention':review.status==='match'?'match':'')}>{comparisonLabel}</span>
       <span className="invoiceCompactProgress">{second?'2/2 akkoord':first?'1/2 akkoord':'0/2 akkoord'}</span>
       {(forwarding||inv.status==='correction_sending'||inv.status==='correction_needed')&&
        <span className="invoiceCompactState">{forwarding?'Verzending controleren':labels[inv.status]}</span>}
@@ -184,7 +186,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
          onClick={()=>{setSelected(null);setReason('');setError('')}}>Annuleren</button>
        :<>
         <button className="button secondary" type="button" disabled={Boolean(saving)}
-         onClick={()=>{setSelected(inv.id);setDecision('reject');setReason('');setError('')}}>Afkeuren · reden invullen</button>
+         onClick={()=>{setSelected(inv.id);setDecision('reject');setReason('');setError('')}}>Afkeuren</button>
         {!supplierInvoice&&<button className="button secondary" type="button" disabled={Boolean(saving)}
          onClick={()=>{setSelected(inv.id);setDecision('correct');setReason('');setError('')}}>Correctie aanvragen</button>}
        </>}
@@ -194,19 +196,19 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      <div className="invoiceApprovalCorrection">
      {error&&<p className="invoiceProcessMessage error" role="alert">{error}</p>}
      <strong>{decision==='reject'?'Factuur afkeuren':'Correctie aanvragen bij de bartender'}</strong>
-     <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Waarom keur je deze factuur af?':'Wat moet de bartender aanpassen?'}</label>
-     <textarea autoFocus minLength={8} id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
+     <label htmlFor={'reason-'+inv.id}>{decision==='reject'?'Reden (optioneel)':'Wat moet de bartender aanpassen?'}</label>
+     <textarea autoFocus minLength={decision==='reject'?undefined:8} id={'reason-'+inv.id} className="input" rows={2} maxLength={1500} value={reason}
       onChange={e=>setReason(e.target.value)}
-      placeholder={decision==='reject'?'Korte reden voor de administratie':'Welke uren, tarieven of onkosten moeten worden gecorrigeerd?'}/>
+      placeholder={decision==='reject'?'Niet verplicht':'Welke uren, tarieven of onkosten moeten worden gecorrigeerd?'}/>
      <div className="invoiceApprovalCorrectionFoot">
-      <small>{reason.trim().length<8?'Vul minimaal 8 tekens in om te bevestigen. ':
-       decision==='reject'?'Archiveren zonder e-mail; eventueel eerste akkoord vervalt.':
-       'De bartender krijgt een correctiemail; het eerdere akkoord vervalt.'}</small>
+      <small>{decision==='reject'?'Afkeuren zonder reden is toegestaan; de factuur gaat naar het archief.':
+       reason.trim().length<8?'Beschrijf de correctie in minimaal 8 tekens.':
+       'De bartender ontvangt een correctiemail; het eerdere akkoord vervalt.'}</small>
       <div className="invoiceDecisionButtons">
        <button className="button secondary" type="button" disabled={Boolean(saving)}
         onClick={()=>{setSelected(null);setReason('');setError('')}}>Annuleren</button>
       <button className="button orange" type="button"
-       disabled={Boolean(saving)||reason.trim().length<8}
+       disabled={Boolean(saving)||(decision==='correct'&&reason.trim().length<8)}
        onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+(decision==='reject'?'/reject':'/request-correction'),{reason:reason.trim()})}>{saving===inv.id?'Verwerken…':decision==='reject'?'Afkeuring bevestigen':'Correctiemail versturen'}</button>
       </div>
      </div>
