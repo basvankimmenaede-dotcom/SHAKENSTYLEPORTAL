@@ -1179,3 +1179,13 @@ test('PDF with only pixels is recognized locally by the real OCR worker',{timeou
  assert.match(result.text,/Invoice\s+No\.?\s*99/i);
  assert.equal(recognizeInvoiceText(result.text,'scan.pdf').total_amount,195);
 });
+
+test('Unnumbered project suggestion requires a uniquely matching location and actual work date',()=>{
+ const {invoiceWorkDate,uniqueLocationProject}=loadTypeScriptModule('src/lib/invoice-project-suggestion.ts');
+ assert.equal(invoiceWorkDate('7 10-12-2026 | Event Rotterdam | 18:30-23:30'),'2026-12-10');
+ assert.equal(invoiceWorkDate('31-02-2026'),null);
+ const projects=[{number:'1',name:'Catering Rotterdam',location:'Example Hall'},{number:'2',name:'Catering Haarlem',location:'Other Hall'}];
+ assert.equal(uniqueLocationProject('Event Rotterdam',projects).number,'1');
+ assert.equal(uniqueLocationProject('Catering 7 uur',projects),null);
+ assert.equal(uniqueLocationProject('Event Rotterdam', [...projects,{number:'3',name:'Other Rotterdam',location:''}]),null);
+});

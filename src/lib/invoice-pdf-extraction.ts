@@ -5,7 +5,7 @@ import {recognizeCrewInvoiceProjects} from '@/lib/invoice-project-directory';
 import {findCrewInvoiceMatch} from '@/lib/crew-invoice-matching';
 import {recognizeReceiptText} from '@/lib/receipt-recognition';
 import {auditInvoiceText} from '@/lib/invoice-line-audit';
-import {priorApprovedIdentities,priorConfirmedIdentities,historicalMatches,plannedCrewIds} from '@/lib/invoice-context';
+import {priorApprovedIdentities,priorConfirmedIdentities,historicalMatches,plannedCrewIds,suggestUnnumberedProject} from '@/lib/invoice-context';
 
 type Attachment={path:string;filename:string;size:number};
 type RecognitionOptions={force?:boolean;upgrade?:boolean};
@@ -64,7 +64,11 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
     detectedEmails:fields.detected_emails,documentText:fields.raw_text,
     senderEmail,historicalMemberIds:historicalMatches(text,history),confirmedMemberIds:historicalMatches(text,confirmed),plannedMemberIds:planned
    },members||[]);
+   const workRows=financialAudit.lines.filter(row=>row.kind==='hours');
+   const knownMember=members?.find(m=>m.id===match.suggestedCrewMemberId);
+   const suggestedProject=!likelyShop&&document.method==='pdf_text'&&!projects.numbers.length&&workRows.length===1&&workRows[0].verified&&knownMember&&match.strength!=='none'&&match.strength!=='ambiguous'?await suggestUnnumberedProject(admin,knownMember.rentman_crew_id,workRows[0].source):null;
    const notes=[
+    suggestedProject?'Projectvoorstel uit Rentman: #'+suggestedProject.number+' · '+suggestedProject.name+'. Datum, locatie en persoonlijke planning komen overeen; bevestig het projectnummer zelf.':null,
     likelyShop?'Mogelijke kassabon van '+receipt.supplierName+'. Kies eventueel Bonnetje / projectkosten in plaats van een nieuwe factuur.':null,
     !fields.invoice_number?'Factuurnummer niet gevonden.':null,
     !fields.invoice_date?'Factuurdatum controleren.':null,
@@ -81,7 +85,7 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
     supplier_name:likelyShop?receipt.supplierName:fields.supplier_name,
     detected_emails:fields.detected_emails,ai_fields:{...fields.ai_fields,
      ...(auditedGross!==null&&!likelyShop?{total_amount:{value:String(auditedGross),confidence:0.98}}:{}),
-     recognition_method:{value:document.method,confidence:null},recognition_version:{value:RECOGNITION_VERSION,confidence:null}},
+     ...(suggestedProject?{suggested_project:{value:suggestedProject.number,confidence:null}}:{}),recognition_method:{value:document.method,confidence:null},recognition_version:{value:RECOGNITION_VERSION,confidence:null}},
     ai_confidence:null,text_preview:text.slice(0,12000),
     project_numbers:projects.numbers,project_lines:projects.lines,
     status:'needs_review',suggested_crew_member_id:match.suggestedCrewMemberId,

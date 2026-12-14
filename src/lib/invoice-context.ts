@@ -1,6 +1,7 @@
 import 'server-only';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {historicalMatches,type HistoricalIdentity} from './invoice-identity';
+import {invoiceWorkDate,uniqueLocationProject} from './invoice-project-suggestion';
 type Db=ReturnType<typeof createAdminClient>;
 export async function priorApprovedIdentities(admin:Db):Promise<HistoricalIdentity[]>{
  const {data:invoices,error}=await admin.from('crew_invoices').select('id,crew_member_id')
@@ -52,4 +53,38 @@ export async function plannedCrewIds(admin:Db,numbers:string[],members:{id:strin
   const rentmanIds=new Set(rows.flat());for(const member of members)if(member.rentman_crew_id!==null&&rentmanIds.has(Number(member.rentman_crew_id)))result.add(member.id);
  }
  return [...result];
+}
+
+/** A read-only suggestion for a clearly dated, unnumbered work row. No roster or project mutation. */
+export async function suggestUnnumberedProject(admin:Db,crewId:number|null,source:string){
+ const date=invoiceWorkDate(source);
+ if(!date||!crewId||!Number.isSafeInteger(crewId)||!process.env.RENTMAN_API_TOKEN)return null;
+ const api='https://api.rentman.net',headers={Authorization:'Bearer '+process.env.RENTMAN_API_TOKEN,Accept:'application/json'},signal=AbortSignal.timeout(6000);
+ try{
+  const nextDate=new Date(Date.parse(date+'T12:00:00Z')+86400000).toISOString().slice(0,10);
+  const qs=new URLSearchParams({fields:'id,crewmember,function,planperiod_start,planperiod_end',expand:'function',crewmember:'/crew/'+crewId,'planperiod_start[lte]':nextDate+'T00:00:00+00:00','planperiod_end[gte]':date+'T00:00:00+00:00',limit:'100'});
+  const response=await fetch(api+'/projectcrew?'+qs,{headers,signal,cache:'no-store'});
+  if(!response.ok)return null;
+  const result=await response.json() as {data?:{crewmember?:string|{id?:number};function?:{project?:string};planperiod_start?:string;planperiod_end?:string}[];next_page_url?:string|null};
+  if(result.next_page_url||!Array.isArray(result.data))return null;
+  const format=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'});
+  const ids=[...new Set(result.data.filter(x=>{
+   const member=typeof x.crewmember==='string'?Number(x.crewmember.match(/\d+$/)?.[0]):Number(x.crewmember?.id);
+   return member===crewId&&x.planperiod_start&&Number.isFinite(Date.parse(x.planperiod_start))&&format.format(new Date(x.planperiod_start))===date;
+  }).map(x=>Number(x.function?.project?.match(/\d+$/)?.[0])).filter(n=>Number.isSafeInteger(n)&&n>0))];
+  if(!ids.length||ids.length>8)return null;
+  const projects=await Promise.all(ids.map(async id=>{
+   const res=await fetch(api+'/projects/'+id+'?fields=id,number,name,location&expand=location',{headers,signal,cache:'no-store'});
+   if(!res.ok)return null;
+   const body=await res.json() as {data?:{id:number;number:number|string;name:string;location?:{name?:string;displayname?:string;visit_city?:string}|null}};
+   const p=body.data;if(!p||p.id!==id||!/^\d{4,8}$/.test(String(p.number)))return null;
+   return {id,number:String(p.number),name:p.name||'',location:[p.location?.name,p.location?.displayname,p.location?.visit_city].filter(Boolean).join(' ')};
+  }));
+  if(projects.some(p=>!p))return null;
+  const possible=uniqueLocationProject(source,projects.filter((p):p is NonNullable<typeof p>=>Boolean(p)));
+  if(!possible)return null;
+  const p=projects.find(x=>x?.number===possible.number)!;
+  const {error}=await admin.from('crew_invoice_project_catalog').upsert({rentman_project_id:p.id,project_number:p.number,project_name:p.name,updated_at:new Date().toISOString()},{onConflict:'rentman_project_id'});
+  return error?null:possible;
+ }catch{return null;}
 }
