@@ -280,6 +280,8 @@ export function recognizeInvoiceProjects(text:string,filename:string,knownNumber
    if(checked.work_hours!==null)line.work_hours=checked.work_hours;
    if(checked.hourly_rate!==null)line.hourly_rate=checked.hourly_rate;
    if(checked.expenses_amount!==null)line.expenses_amount=checked.expenses_amount;
+   const travel=audit.lines.filter(row=>row.kind==='travel'&&row.projectNumber===line.project_number&&row.verified);
+   if(travel.length)line.travel_hours=round(travel.reduce((sum,row)=>sum+row.quantity,0));
    line.evidence='Rekenkundig geverifieerde factuurregels, zie PDF-overzicht.';
   }
  }

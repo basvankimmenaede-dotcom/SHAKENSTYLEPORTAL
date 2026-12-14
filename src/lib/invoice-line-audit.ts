@@ -1,4 +1,5 @@
 /** Pure read-only accounting audit of textual PDFs. Never substitutes for worked-hour reports. */
+import {multipleInvoiceIbans} from './invoice-identity';
 export type AuditKind='hours'|'kilometres'|'parking'|'goods'|'travel'|'other';
 export type AuditedLine={kind:AuditKind;description:string;quantity:number;unitPrice:number|null;net:number;vatRate:number|null;projectNumber:string|null;verified:boolean;source:string};
 export type InvoiceLineAudit={lines:AuditedLine[];hourlyRate:number|null;workHours:number|null;expenses:number|null;net:number|null;vat:number|null;gross:number|null;lineNet:number|null;verifiedTotal:boolean;warnings:string[];status:'verified_amounts'|'partial'|'unreadable'};
@@ -10,6 +11,20 @@ function eur(value:string):number|null{
  const n=Number(normalized);return Number.isFinite(n)&&n>=0&&n<1e8?Math.round(n*100)/100:null;
 }
 const round=(v:number)=>Math.round((v+Number.EPSILON)*100)/100;
+/** A rate can contain three decimal places; only choose a reading that reconciles to the line amount. */
+function rateFor(raw:string,q:number,net:number):number|null{
+ const plain=raw.replace(/[^\d.,]/g,'');
+ const values=[eur(plain)];
+ if(/^\d+[.,]\d{3,4}$/.test(plain))values.push(Number(plain.replace(',','.')));
+ const valid=[...new Set(values.filter((v):v is number=>v!==null&&Number.isFinite(v)&&v>=0&&Math.abs(round(q*v)-net)<=0.02))];
+ return valid.length===1?valid[0]:null;
+}
+function clockDifference(desc:string,q:number){
+ const m=desc.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+ if(!m)return null;
+ const elapsed=((Number(m[3])*60+Number(m[4])-Number(m[1])*60-Number(m[2])+1440)%1440)/60;
+ return Math.abs(elapsed-q)>.05?'Vermelde werktijden komen niet overeen met '+String(q).replace('.',',')+' gefactureerde uur. Controleer pauze of extra uren.':null;
+}
 function prices(s:string):number[]{return [...s.matchAll(money)].map(m=>eur(m[1])).filter((n):n is number=>n!==null);}
 function hours(s:string):number|null{
  const m=s.match(/^(\d{1,3}):([0-5]\d)$/);if(m)return round(Number(m[1])+Number(m[2])/60);
@@ -24,12 +39,41 @@ function relevantProject(description:string,projects:string[]):string|null{
 export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:number|null=null):InvoiceLineAudit{
  const rows=(text||'').normalize('NFKC').split(/\r?\n/).map(x=>x.replace(/[\t ]+/g,' ').trim()).filter(Boolean).slice(0,1200);
  const items:AuditedLine[]=[];const warnings:string[]=[];
+ if(multipleInvoiceIbans(text))warnings.push('Meerdere verschillende IBANs op de PDF: controleer de betaalgegevens bij de leverancier.');
  const explicitKor=/\b(?:vrijgesteld van btw|btw[- ]vrijgesteld|geen btw (?:in rekening|verschuldigd))\b/i.test(text)&&/\b(?:kleineondernemersregeling|KOR)\b/i.test(text);
  const distinct=[...new Set(projects.filter(n=>/^\d{4,8}$/.test(n)))];
  const totalStart=/^(?:subtotaal|totaal(?:bedrag)?\s*(?:excl|incl)|totaal\s*te\s*betalen|totaal\s*btw|btw\s*(?:hoog|laag)|\d{1,2}%\s*btw|total\s*(?:due|incl|excl))/i;
+ const splitHeader=rows.findIndex(x=>/\b(?:job description|omschrijving|description)\b/i.test(x)&&/\b(?:date|datum)\b/i.test(x)&&/\b(?:start|begin)\b/i.test(x)&&/\b(?:end|eind)\b/i.test(x)&&/\b(?:price\/unit|unit price|uurtarief|tarief)\b/i.test(x));
  for(let i=0;i<rows.length;i++){
   const row=rows[i];if(totalStart.test(row))continue;
   const future=rows.slice(i+1,i+7);
+  // A date/start/end/quantity/rate/net row below an explicitly described job (e.g. split table).
+  const split=splitHeader>=0&&i>splitHeader?row.match(/^(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2})\s+([0-2]?\d:[0-5]\d)\s*[-–—]?\s*([0-2]?\d:[0-5]\d)\s+(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:u(?:ur|ren)?|hours?|hrs?)?\s*€\s*(\d[\d.,]*)\s+€\s*(\d[\d.,]*)(?:-)?(?:\s+(\d{1,2})\s*%)?$/i):null;
+  if(split){
+   const q=hours(split[4]),net=eur(split[6]);
+   const before=rows.slice(Math.max(splitHeader+1,i-3),i);
+   const desc=before.filter(x=>!totalStart.test(x)&&!/\d{1,2}:\d{2}.*€/.test(x)).join(' ');
+   if(q!==null&&net!==null&&desc){
+    const rate=rateFor(split[5],q,net),project=relevantProject(desc,distinct);
+    items.push({kind:'hours',description:desc.slice(0,120),quantity:q,unitPrice:rate,net,vatRate:split[7]?Number(split[7]):null,projectNumber:project,verified:rate!==null,source:row});
+    const difference=clockDifference(split[2]+'-'+split[3],q);if(difference)warnings.push(difference);
+    if(rate===null)warnings.push('Uurtarief en subtotaal komen niet overeen.');
+    continue;
+   }
+  }
+  // Inline Dutch hour, travel and cost rows, including three-decimal unit prices.
+  const inline=row.match(/^(\d{1,3}(?:[.,]\d{1,2})?|\d{1,2}:[0-5]\d)\s+(.*?)\s*€\s*(\d[\d.,]*)\s+€\s*(\d[\d.,]*)(?:-)?\s+(\d{1,2})\s*%$/i);
+  if(inline){
+   const desc=inline[2],q=hours(inline[1]),net=eur(inline[4]);
+   const kind:AuditKind|null=/\b(?:reistijd|reisuren|travel time|travel hours?)\b/i.test(desc)?'travel':/\b(?:parkeren|parkeerkosten|parking)\b/i.test(desc)?'parking':/\b(?:kilometers?|km)\b/i.test(desc)?'kilometres':/^(?:x\b)/i.test(desc)?'goods':/\b(?:uur|uren|hours?|hrs?|gewerkt|bartend\w*)\b/i.test(desc)?'hours':null;
+   if(kind&&q!==null&&net!==null){
+    const rate=rateFor(inline[3],q,net);
+    items.push({kind,description:desc.slice(0,120),quantity:q,unitPrice:rate,net,vatRate:Number(inline[5]),projectNumber:relevantProject(desc,distinct),verified:rate!==null,source:row});
+    if(rate===null)warnings.push('Tarief en regelbedrag komen niet overeen: '+desc.slice(0,70));
+    if(kind==='hours'){const difference=clockDifference(desc,q);if(difference)warnings.push(difference);}
+    continue;
+   }
+  }
   // Date, start/end time, duration and two amounts on one row.
   const dated=row.match(/^(\d{2}[-/.]\d{2}[-/.]\d{4})\s+([0-2]?\d):([0-5]\d)\s*[-–—]\s*([0-2]?\d):([0-5]\d)\s+(\d{1,2}:[0-5]\d)\s+€\s*(\d[\d.,]*)\s+€\s*(\d[\d.,]*)$/);
   if(dated){const q=hours(dated[6]),rate=eur(dated[7]),net=eur(dated[8]);if(q!==null&&rate!==null&&net!==null){const elapsed=((Number(dated[4])*60+Number(dated[5])-Number(dated[2])*60-Number(dated[3])+1440)%1440)/60;const valid=q<=elapsed+0.02&&Math.abs(round(q*rate)-net)<=0.02;items.push({kind:'hours',description:'Gewerkte uren · '+dated[1],quantity:q,unitPrice:rate,net,vatRate:explicitKor?0:null,projectNumber:relevantProject(row,distinct),verified:valid,source:row});}continue;}
@@ -124,9 +168,9 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
   for(const item of items)if(item.kind!=='hours'&&item.projectNumber===null)
    item.projectNumber=distinct[0];
  }
- const subtotalRow=rows.find(x=>/^(?:subtotaal|totaal(?:bedrag)?\s*excl\.?\s*(?:btw)?|total\s*excl)/i.test(x));
+ const subtotalRow=rows.find(x=>/^(?:subtotaal|subtotal\b|totaal(?:bedrag)?\s*excl\.?\s*(?:btw)?|total\s*excl)/i.test(x));
  const netInline=subtotalRow?prices(subtotalRow).slice(-1)[0]??null:null;
- const grossRow=rows.find(x=>/^(?:totaal(?:bedrag)?\s*(?:incl\.?\s*(?:btw)?|te\s*betalen)|totaal\s*€|total\s*(?:due|incl))/i.test(x));
+ const grossRow=rows.find(x=>/^(?:totaal(?:bedrag)?\s*(?:incl\.?\s*(?:btw)?|te\s*betalen)|totaal\s*€|total\s*(?:due|incl|€))/i.test(x));
  const gross=grossRow?prices(grossRow).slice(-1)[0]??null:null; // never trust a form value as missing PDF evidence
  const subtotalIndex=subtotalRow?rows.indexOf(subtotalRow):-1;
  const vatRows=rows.filter((x,i)=>i>subtotalIndex&&/^(?:\d{1,2}%\s*btw|btw\s*(?:hoog|laag)|totaal\s*btw|btw\s*\(?\d{1,2}%\)?)/i.test(x));

@@ -1,6 +1,6 @@
 import 'server-only';
 import {createAdminClient} from '@/lib/supabase/admin';
-import {readInvoicePdfText,recognizeInvoiceText} from '@/lib/local-invoice-reader';
+import {readInvoicePdfDocument,recognizeInvoiceText} from '@/lib/local-invoice-reader';
 import {recognizeCrewInvoiceProjects} from '@/lib/invoice-project-directory';
 import {findCrewInvoiceMatch} from '@/lib/crew-invoice-matching';
 import {recognizeReceiptText} from '@/lib/receipt-recognition';
@@ -9,7 +9,7 @@ import {priorApprovedIdentities,priorConfirmedIdentities,historicalMatches,plann
 
 type Attachment={path:string;filename:string;size:number};
 type RecognitionOptions={force?:boolean;upgrade?:boolean};
-const RECOGNITION_VERSION='local-v3';
+const RECOGNITION_VERSION='local-v4';
 
 /**
  * SHAKENSTYLE recognition: entirely local PDF processing, existing planning, approved invoice history and independent audit. No external AI API.
@@ -36,7 +36,7 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
   const {data:existing,error:lookupError}=await admin.from('invoice_pdf_extractions')
    .select('id,status,linked_invoice_id,processing_provider,ai_fields,reviewed_at').eq('message_id',messageId).eq('attachment_index',i).maybeSingle();
   if(lookupError)throw new Error('Factuurverwerking kon niet worden gecontroleerd.');
-  const upgrade=options.upgrade&&existing?.status==='needs_review'&&existing.processing_provider==='pdf_text'&&!existing.reviewed_at&&existing.ai_fields?.recognition_version?.value!==RECOGNITION_VERSION;
+  const upgrade=options.upgrade&&existing&&['needs_review','failed'].includes(existing.status)&&existing.processing_provider==='pdf_text'&&!existing.reviewed_at&&existing.ai_fields?.recognition_version?.value!==RECOGNITION_VERSION;
   if(existing?.status==='linked'||existing?.linked_invoice_id||existing&&!options.force&&!upgrade){skipped++;continue;}
   const base={
    message_id:messageId,attachment_index:i,
@@ -47,7 +47,8 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
    if(!attachment.size||attachment.size>15*1024*1024)throw new Error('PDF is leeg of groter dan 15 MB.');
    const {data:blob,error:downloadError}=await admin.storage.from('incoming-invoices').download(attachment.path);
    if(downloadError||!blob)throw new Error('PDF kon niet worden geladen.');
-   const text=await readInvoicePdfText(Buffer.from(await blob.arrayBuffer()));
+   const document=await readInvoicePdfDocument(Buffer.from(await blob.arrayBuffer()));
+   const text=document.text;
    const fields=recognizeInvoiceText(text,base.filename);
    const receipt=recognizeReceiptText(text);
    const likelyShop=receipt.supplierName&&/^(Lidl|Albert Heijn|Jumbo|Aldi|PLUS|HEMA|Kruidvat|Etos|Hanos|Makro|Dirk|Hoogvliet)$/.test(receipt.supplierName);
@@ -69,8 +70,8 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
     !fields.invoice_date?'Factuurdatum controleren.':null,
     finalAmount===null?'Totaalbedrag controleren.':null,
     correctedAmount?'Oorspronkelijke bedragherkenning wijkt af; factuurregels en btw zijn rekenkundig geverifieerd.':null,
-    ...projects.notes,
-    'Lokale PDF-herkenning; controleer de velden met het origineel.',
+    ...financialAudit.warnings,...projects.notes,
+    document.method==='local_ocr'?'Lokale OCR (beeldherkenning); controleer alle velden met het origineel.':'Lokale PDF-herkenning; controleer de velden met het origineel.',
     match.strength!=='strong'?match.reason:null
    ].filter(Boolean).join(' ');
    const {error}=await admin.from('invoice_pdf_extractions').upsert({
@@ -80,7 +81,7 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
     supplier_name:likelyShop?receipt.supplierName:fields.supplier_name,
     detected_emails:fields.detected_emails,ai_fields:{...fields.ai_fields,
      ...(auditedGross!==null&&!likelyShop?{total_amount:{value:String(auditedGross),confidence:0.98}}:{}),
-     recognition_version:{value:RECOGNITION_VERSION,confidence:null}},
+     recognition_method:{value:document.method,confidence:null},recognition_version:{value:RECOGNITION_VERSION,confidence:null}},
     ai_confidence:null,text_preview:text.slice(0,12000),
     project_numbers:projects.numbers,project_lines:projects.lines,
     status:'needs_review',suggested_crew_member_id:match.suggestedCrewMemberId,
@@ -92,13 +93,13 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
    const reason=error instanceof Error?error.message:'Onbekende verwerkingsfout';
    console.error('SHAKENSTYLE invoice extraction failed',reason.slice(0,230));
    if(upgrade&&existing){
-    const {error:refreshError}=await admin.from('invoice_pdf_extractions').update({ai_fields:{...existing.ai_fields,recognition_version:{value:RECOGNITION_VERSION,confidence:null}},extraction_notes:'Automatische hercontrole kon niet worden voltooid; eerdere gegevens behouden. Gebruik opnieuw herkennen indien nodig.'}).eq('id',existing.id).eq('status','needs_review').is('linked_invoice_id',null);
+    const {error:refreshError}=await admin.from('invoice_pdf_extractions').update({ai_fields:{...existing.ai_fields,recognition_version:{value:RECOGNITION_VERSION,confidence:null}},extraction_notes:('Automatische hercontrole kon niet worden voltooid; eerdere gegevens behouden. '+reason).slice(0,350)}).eq('id',existing.id).eq('status',existing.status).is('reviewed_at',null).is('linked_invoice_id',null);
     if(refreshError)console.error('Invoice refresh note could not be saved',refreshError.message);
     failed++;continue;
    }
    const {error:recordError}=await admin.from('invoice_pdf_extractions').upsert({
     ...base,processing_provider:'pdf_text',status:'failed',
-    extraction_notes:reason.slice(0,350)
+    ai_fields:{recognition_version:{value:RECOGNITION_VERSION,confidence:null}},extraction_notes:reason.slice(0,350)
    },{onConflict:'message_id,attachment_index'});
    if(recordError)console.error('Invoice failure could not be saved',recordError.message);
    failed++;
@@ -122,7 +123,7 @@ export async function processPendingInvoicePdfs(limit=2){
   if(lookupError)throw new Error('PDF-controle is niet beschikbaar.');
   const indexes=new Set((extractions||[]).map(e=>e.attachment_index));
   const missing=attachments.slice(0,10).some((a,i)=>a.path?.endsWith('.pdf')&&!indexes.has(i));
-  const stale=(extractions||[]).some(e=>e.status==='needs_review'&&e.processing_provider==='pdf_text'&&!e.linked_invoice_id&&!e.reviewed_at&&e.ai_fields?.recognition_version?.value!==RECOGNITION_VERSION);
+  const stale=(extractions||[]).some(e=>['needs_review','failed'].includes(e.status)&&e.processing_provider==='pdf_text'&&!e.linked_invoice_id&&!e.reviewed_at&&e.ai_fields?.recognition_version?.value!==RECOGNITION_VERSION);
   if(!missing&&!stale)continue;
   await processInvoiceMessage(message.id,{upgrade:true});
   done++;

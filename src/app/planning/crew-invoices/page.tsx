@@ -223,7 +223,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   }:null;
   return {...safe,total_amount:visibleGross,
    recognition_total_amount:grossMismatch?storedGross:null,
-   existing_invoice:existingInvoice,history_count:historyById.get(e.id)?.length||0,suggested_crew_member_id:match.suggestedCrewMemberId,
+   recognition_method:(e.ai_fields as Record<string,{value?:string}>|null)?.recognition_method?.value||null,existing_invoice:existingInvoice,history_count:historyById.get(e.id)?.length||0,suggested_crew_member_id:match.suggestedCrewMemberId,
    match_strength:match.strength,match_reason:match.reason,
    project_lines:audit?auditedClaims(e.project_lines,audit):e.project_lines,
    audit,preview_comparison:comparisons[e.id]||null};

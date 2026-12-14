@@ -843,7 +843,7 @@ export async function getPlanningEquipmentCatalog() {
 export async function listRentmanCrewMembers(){
  const {normalizeRentmanCrew}=await import('./crew/rentman-member-data');
  const members=await rentmanFetchAll<import('./crew/rentman-member-data').RentmanCrewRaw>(
-  '/crew?fields=id,firstname,lastname,email,active&limit=1500'
+  '/crew?fields=id,firstname,middle_name,lastname,email,active&limit=1500'
  );
  if(!members.length)throw new Error('Rentman gaf geen crewleden terug.');
  return members.map(normalizeRentmanCrew);

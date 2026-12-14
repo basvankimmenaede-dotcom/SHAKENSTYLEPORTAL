@@ -1,4 +1,5 @@
 import 'server-only';
+import {isOwnInvoiceRecipient} from './invoice-identity';
 export type ParsedInvoice={
  invoice_number:string|null;invoice_date:string|null;total_amount:number|null;
  supplier_name:string|null;supplier_email:string|null;detected_emails:string[];raw_text:string;
@@ -121,7 +122,7 @@ function supplierFromLines(lines:string[]):{value:string|null;confidence:number}
  for(let i=0;i<Math.min(lines.length-1,60);i++){
   if(!/^(?:van|from|afzender|leverancier|supplier|vendor)\s*:\s*$/i.test(lines[i]))continue;
   const candidate=lines[i+1].trim();
-  if(candidate.length>=4&&candidate.length<=140&&!/^SHAKE\s*'?N?\s*STYLE\b/i.test(candidate)
+  if(candidate.length>=4&&candidate.length<=140&&!isOwnInvoiceRecipient(candidate)
    &&!/^(?:factuur|invoice|datum|date|kvk|iban)\b/i.test(candidate))
    return {value:candidate,confidence:0.88};
  }
@@ -129,8 +130,15 @@ function supplierFromLines(lines:string[]):{value:string|null;confidence:number}
  const labeled=/^(?:leverancier|afzender|supplier|vendor|verkoper|uitgegeven\s*door|issued\s*by|from|van)\s*[:\-]\s*(.+)$/i;
  for(const line of lines.slice(0,60)){
   const named=line.match(labeled)?.[1]?.trim();
-  if(named&&named.length>=4&&named.length<=140&&!/^SHAKE\s*'?N?\s*STYLE\b/i.test(named))
+  if(named&&named.length>=4&&named.length<=140&&!isOwnInvoiceRecipient(named))
    return {value:named,confidence:0.8};
+ }
+ // A logo may be an image, but an explicitly named payee is still textual evidence.
+ const footer=lines.slice(-22);
+ for(let i=0;i<footer.length;i++){
+  const named=footer[i].match(/^(?:att\.?|t\.?\s*a\.?\s*v\.?|begunstigde|beneficiary|payee|rekeninghouder)\s*:\s*(.+)$/i)?.[1]?.trim();
+  if(named&&named.length>=4&&named.length<=100&&!isOwnInvoiceRecipient(named)&&!/[€@]/.test(named)&&footer.slice(Math.max(0,i-3),i).some(x=>/\bIBAN\b/i.test(x)))
+   return {value:named,confidence:0.83};
  }
  // For invoice templates with the supplier heading followed by address, postcode
  // and a KvK registration, find that heading rather than the customer's address.
@@ -147,7 +155,7 @@ function supplierFromLines(lines:string[]):{value:string|null;confidence:number}
    if(!hasPostalAddress||candidate.length<5||candidate.length>120||/\d|[@:€]/.test(candidate))continue;
    if(/\b(?:factuur|invoice|btw|vat|kvk|iban|telefoon|tel\.?|e-mail|email|t\.a\.v\.|straat|weg)\b/i.test(candidate))continue;
    if(/^(?:nederland|netherlands|belgium|belgië|duitsland|germany)$/i.test(candidate))continue;
-   if(/^SHAKE\s*'?N?\s*STYLE\b/i.test(candidate))continue;
+   if(isOwnInvoiceRecipient(candidate))continue;
    possibilities.push(candidate);
   }
   if(possibilities.length)return {value:possibilities[0],confidence:0.72};
@@ -183,10 +191,13 @@ export function recognizeInvoiceText(rawText:string,filename:string):LocalParsed
   raw_text:text.slice(0,20000),ai_fields:fields,ai_confidence:null
  };
 }
-export async function readInvoicePdfText(content:Buffer):Promise<string>{
+
+export type ReadInvoiceDocument={text:string;method:'pdf_text'|'local_ocr';ocrPages:number};
+function readable(text:string){return text.replace(/--\s*\d+\s+of\s+\d+\s*--/gi,'').replace(/[^a-z0-9\u00c0-\u024f]/gi,'').length>=25;}
+/** Rasterize only pages lacking a text layer; recognition runs on this server, not a document API. */
+export async function readInvoicePdfDocument(content:Buffer):Promise<ReadInvoiceDocument>{
  if(content.length>15*1024*1024||content.subarray(0,5).toString('ascii')!=='%PDF-')
   throw new Error('Dit bestand is geen geldige PDF van maximaal 15 MB.');
- // pdf-parse/worker must load first on Node/Vercel to supply DOMMatrix via the canvas factory.
  const {CanvasFactory,getPath}=await import('pdf-parse/worker');
  const {PDFParse}=await import('pdf-parse');
  PDFParse.setWorker(getPath());
@@ -194,10 +205,39 @@ export async function readInvoicePdfText(content:Buffer):Promise<string>{
  try{
   const response=await parser.getText();
   const text=String(response.text||'');
-  if(text.trim().length<25)
-   throw new Error('Dit lijkt een gescande PDF zonder tekst. Vul de gegevens handmatig in; beeldherkenning is nog niet beschikbaar.');
-  return text;
- }finally{
-  await parser.destroy().catch(()=>undefined);
- }
+  const pages=response.pages||[];
+  const scans=pages.filter(page=>!readable(String(page.text||'')));
+  if(!scans.length&&readable(text))return {text,method:'pdf_text',ocrPages:0};
+  if(scans.length>3)throw new Error('Meer dan drie beeldpagina’s: splits de PDF of controleer handmatig.');
+  const numbers=scans.length?scans.map(p=>p.num):[1];
+  const {createWorker,PSM}=await import('tesseract.js');
+  const stop=Date.now()+32000;
+  let abandoned=false;
+  const init=createWorker(['eng','nld'],1,{cachePath:'/tmp',logger:()=>undefined,errorHandler:()=>undefined});
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const bounded=async<T>(operation:Promise<T>):Promise<T>=>{
+   try{return await Promise.race([operation,new Promise<T>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Lokale OCR duurde te lang; probeer Opnieuw herkennen.')),Math.max(1,stop-Date.now()));})]);}
+   finally{if(timer!==undefined)clearTimeout(timer);}
+  };
+  let worker:Awaited<typeof init>|undefined;
+  try{
+   init.then(w=>{if(abandoned)void w.terminate().catch(()=>undefined);}).catch(()=>undefined);
+   worker=await bounded(init);
+   await bounded(worker.setParameters({tessedit_pageseg_mode:PSM.AUTO,preserve_interword_spaces:'1'}));
+   const recognized=new Map<number,string>();
+   for(const number of numbers){
+    const rendered=await bounded(parser.getScreenshot({partial:[number],desiredWidth:1800,imageDataUrl:false,imageBuffer:true}));
+    const image=rendered.pages[0]?.data;
+    if(!image?.length)throw Error('Beeldpagina kon niet worden gerenderd.');
+    const result=await bounded(worker.recognize(Buffer.from(image)));
+    const ocr=String(result.data.text||'').trim();
+    if(!readable(ocr))throw Error('Lokale OCR kon een beeldpagina niet betrouwbaar uitlezen.');
+    recognized.set(number,ocr);
+   }
+   const combined=pages.length?pages.map(p=>recognized.get(p.num)??p.text).join('\n'):recognized.get(1)||'';
+   if(!readable(combined))throw Error('PDF bevat onvoldoende herkenbare tekst.');
+   return {text:combined,method:'local_ocr',ocrPages:numbers.length};
+  }finally{abandoned=true;if(worker)await worker.terminate().catch(()=>undefined);}
+ }finally{await parser.destroy().catch(()=>undefined);}
 }
+export async function readInvoicePdfText(content:Buffer):Promise<string>{return (await readInvoicePdfDocument(content)).text;}

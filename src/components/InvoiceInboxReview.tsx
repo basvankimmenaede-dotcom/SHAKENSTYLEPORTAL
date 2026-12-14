@@ -18,7 +18,7 @@ type Extraction={
  id:string;message_id:string;attachment_index:number;filename:string;storage_path:string;status:string;
  invoice_number:string|null;invoice_date:string|null;total_amount:number|null;supplier_name:string|null;
  suggested_crew_member_id:string|null;match_strength:string|null;match_reason:string|null;extraction_notes:string|null;linked_invoice_id:string|null;
- processing_provider:string|null;processed_at:string|null;
+ processing_provider:string|null;processed_at:string|null;recognition_method?:string|null;
  project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
  audit?:InvoiceLineAudit|null;
  preview_comparison?:InvoiceCheck|null;
@@ -32,7 +32,7 @@ function existingInvoiceUrl(inv:{id:string;invoice_number:string;status:string})
  return '/planning/crew-invoices?view='+view+'&invoice='+encodeURIComponent(inv.id)+'#invoice-'+inv.id;
 }
 type Member={id:string;full_name:string;company_name:string|null;company_alias:string|null;invoice_email:string|null;email:string|null;rentman_email:string|null;login_email_override:string|null};
-function auditEuro(amount:number|null){return amount===null?'—':amount.toLocaleString('nl-NL',{style:'currency',currency:'EUR'});}
+function auditEuro(amount:number|null,rate=false){return amount===null?'—':amount.toLocaleString('nl-NL',{style:'currency',currency:'EUR',...(rate?{minimumFractionDigits:2,maximumFractionDigits:4}:{})});}
 function auditQty(value:number){return value.toLocaleString('nl-NL',{maximumFractionDigits:2});}
 function displayDate(date:string|null){return date?new Date(date).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}):'Onbekend';}
 function statusLabel(status:string){
@@ -107,7 +107,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
   <div className="invoiceReviewPdfTop">
    <div><FileText size={18}/><strong>{item.filename}</strong><span className={'invoiceReviewStatus '+(linked?'linked':item.status==='failed'?'warning':'')}>{statusLabel(item.status)}</span>
     <span className="invoiceRecognitionMethod">{item.processing_provider==='google_document_ai'?'Google Document AI':
-     item.processing_provider==='pdf_text'?'Automatisch uit PDF':'Handmatig ingevoerd'}</span></div>
+     item.recognition_method==='local_ocr'?'Automatisch via OCR':item.processing_provider==='pdf_text'?'Automatisch uit PDF':'Handmatig ingevoerd'}</span></div>
    <button type="button" className="button secondary" onClick={()=>openPdf(item.message_id,item.attachment_index,item.filename)}>PDF bekijken</button>
   </div>
   {item.status==='failed'?<div className="invoiceRecognitionFailure">
@@ -169,7 +169,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     <div className="invoiceAuditRows">
      {item.audit.lines.map((line,i)=><div className={'invoiceAuditRow '+(line.verified?'invoiceAuditRow--success':'invoiceAuditRow--warning')} key={i}>
       <span>{line.description}{line.projectNumber?' · #'+line.projectNumber:line.kind==='hours'?' · Project ontbreekt':''}
-       <small>{auditQty(line.quantity)} × {line.unitPrice===null?'tarief onbekend':auditEuro(line.unitPrice)}{line.vatRate===null?'':' · '+line.vatRate+'% btw'}</small>
+       <small>{auditQty(line.quantity)} × {line.unitPrice===null?'tarief onbekend':auditEuro(line.unitPrice,true)}{line.vatRate===null?'':' · '+line.vatRate+'% btw'}</small>
       </span>
       <strong>{line.verified?'✓ ':'! '}{auditEuro(line.net)}</strong>
      </div>)}

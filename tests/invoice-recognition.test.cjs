@@ -17,7 +17,7 @@ function loadTypeScriptModule(file){
   if(name==='./invoice-identity')return loadTypeScriptModule('src/lib/invoice-identity.ts');
   if(name==='./local-invoice-reader')return loadTypeScriptModule('src/lib/local-invoice-reader.ts');
   return require(name);
- },console,Buffer,Date,Set,Map,Number,String};
+ },console,Buffer,Date,Set,Map,Number,String,setTimeout,clearTimeout,process};
  vm.runInNewContext(output,context,{filename:file});
  return context.module.exports;
 }
@@ -1150,4 +1150,32 @@ test('Approval API returns persisted state and a replay is read-only before the 
  assert.ok(api.indexOf('if(hasOwnApproval(invoice,user.id)')<api.indexOf("const {data:updated,error}"));
  assert.match(ui,/mergeApprovalState\(inv,savedApprovals\[inv.id\]\)/);
  assert.match(ui,/!hasOwnApproval\(inv,currentUserId\)/);assert.match(ui,/if\(!canManage\|\|inFlight.current\)return/);
+});
+
+test('Rentman retains single and compound middle names for existing crew',()=>{
+ assert.equal(normalizeRentmanCrew({id:42,firstname:'Test',middle_name:' van ',lastname:'Example'}).full_name,'Test van Example');
+ assert.equal(normalizeRentmanCrew({id:42,firstname:'Test',middle_name:' van der ',lastname:'Example',active:false}).full_name,'Test van der Example');
+ assert.match(fs.readFileSync(path.join(__dirname,'../src/lib/rentman.ts'),'utf8'),/fields=id,firstname,middle_name,lastname,email,active/);
+});
+test('Recipient-first PDF excludes own company, recognizes three-decimal travel rate and flags clock mismatch',()=>{
+ const s=['Omschrijving Bedrag Totaal Btw','7 10-12-2026 | Event Rotterdam | 18:30-23:30 | 7 uur € 27,50 € 192,50 21%','1,5 Reistijd 16:45-18:30 23:30-00:30 € 20,625 € 30,94 21%','1 x Parkeerkosten € 23,94 € 23,94 21%','Subtotaal € 247,38','21% btw € 51,95','Totaal € 299,33','Shake and Style','Street 1','1234 AB City','Example B.V.','Street 2','2345 CD Town','KvK: 12345678','Factuurdatum: 11-12-2026','Factuur ABC-32'].join('\n');
+ const p=recognizeInvoiceText(s,'ABC-32.pdf');assert.equal(p.supplier_name,'Example B.V.');
+ const a=auditInvoiceText(s,[],299.33);assert.equal(a.verifiedTotal,true);assert.equal(a.workHours,7);assert.equal(a.lines.find(x=>x.kind==='travel').unitPrice,20.625);assert.equal(a.lines.find(x=>x.kind==='travel').net,30.94);assert.ok(a.warnings.some(x=>/werktijden/.test(x)));assert.equal(a.lines.find(x=>x.kind==='hours').projectNumber,null);
+});
+test('Split English job table and payee under IBAN recover hours and total; two IBANs warn',()=>{
+ const s=['To: SHAKE ‘N STYLE B.V.','Date: 10-12-2026','Invoice #: TEST-1','Job Description Date Start End Total Price/Unit Total','11076 | 10.12','Catering | Event Amsterdam','10-12-2026 18:30 02:30 8 €30,00 €240,-','Subtotal €240,00','BTW 21% €50,40','Taxless €','Total €290,40','Transfer to IBAN NL00 TEST 0000000000','IBAN: NL00 TEST 0000000001','Att.: Example Waiters'].join('\n');
+ const p=recognizeInvoiceText(s,'Invoice TEST-1.pdf');assert.equal(p.supplier_name,'Example Waiters');
+ const a=auditInvoiceText(s,['11076'],290.40);assert.equal(a.verifiedTotal,true);assert.equal(a.workHours,8);assert.equal(a.hourlyRate,30);assert.ok(a.warnings.some(x=>/Meerdere verschillende IBAN/.test(x)));
+ assert.equal(recognizeInvoiceProjects(s,'Invoice TEST-1.pdf',['11076']).lines[0].work_hours,8);
+});
+test('PDF with only pixels is recognized locally by the real OCR worker',{timeout:55000},async()=>{
+ const {CanvasFactory,getPath}=require('pdf-parse/worker');const {PDFParse}=require('pdf-parse');const {PDFDocument}=require('pdf-lib');PDFParse.setWorker(getPath());
+ const parser=new PDFParse({data:new Uint8Array(makePdf()),CanvasFactory});
+ let image;try{const result=await parser.getScreenshot({desiredWidth:1800,imageDataUrl:false,imageBuffer:true});image=result.pages[0].data;}finally{await parser.destroy();}
+ const doc=await PDFDocument.create();const png=await doc.embedPng(image);const page=doc.addPage([595,842]);page.drawImage(png,{x:0,y:0,width:595,height:842});
+ const {readInvoicePdfDocument}=loadTypeScriptModule('src/lib/local-invoice-reader.ts');
+ const result=await readInvoicePdfDocument(Buffer.from(await doc.save()));
+ assert.equal(result.method,'local_ocr');assert.equal(result.ocrPages,1);
+ assert.match(result.text,/Invoice\s+No\.?\s*99/i);
+ assert.equal(recognizeInvoiceText(result.text,'scan.pdf').total_amount,195);
 });
