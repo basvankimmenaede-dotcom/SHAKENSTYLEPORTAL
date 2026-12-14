@@ -163,3 +163,30 @@
  .invoiceOfficePage .invoiceBookFooter .invoiceBookPrimary .button{white-space:normal}
  .invoiceOfficePage .invoiceBookOtherMenu>summary{font-size:12px!important}
 }
+
+/* Flat action bar: action buttons remain visible, only confirmation forms expand. */
+.invoiceOfficePage .invoiceBookFooterLeft{flex:1;flex-wrap:wrap;gap:6px 12px}
+.invoiceOfficePage .invoiceBookOtherContent.invoiceBookInlineActions{position:static;display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:auto;max-height:none;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;padding:0;min-width:0}
+.invoiceOfficePage .invoiceBookInlineActions:empty{display:none}
+.invoiceOfficePage .invoiceBookInlineActions:empty:after{content:none}
+.invoiceOfficePage .invoiceBookInlineActions .invoiceQueueMore{position:relative;margin:0;padding:0;border:0}
+.invoiceOfficePage .invoiceBookActionDetails>summary.button{list-style:none;cursor:pointer}
+.invoiceOfficePage .invoiceBookActionDetails>summary::-webkit-details-marker{display:none}
+.invoiceOfficePage .invoiceBookActionDetails[open]>summary{background:#f0ece7}
+.invoiceOfficePage .invoiceBookActionPopover{position:absolute;bottom:calc(100% + 10px);left:0;z-index:15;display:block;width:min(470px,calc(100vw - 32px));max-height:58vh;overflow:auto;background:white;border:1px solid var(--inv-border);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.13);padding:12px;box-sizing:border-box}
+.invoiceOfficePage .invoiceBookActionDetails.invoiceQueueEmailMore .invoiceBookActionPopover{left:auto;right:0}
+.invoiceOfficePage .invoiceBookFooterHint{white-space:normal}
+.invoiceOfficePage .invoiceBookFooter>.invoiceBookNavigation{flex:none}
+.invoiceOfficePage .invoiceRentmanPlanning{display:grid;gap:10px;padding:12px;border:1px solid var(--inv-border);border-radius:6px;background:#fff;min-width:0}
+.invoiceOfficePage .invoiceRentmanPlanning>header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.invoiceOfficePage .invoiceRentmanPlanning>header strong{font-size:15px}
+.invoiceOfficePage .invoiceRentmanPlanning p{margin:0;font-size:12px;line-height:1.45;color:var(--inv-muted)}
+.invoiceOfficePage .invoiceRentmanProject{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--inv-border)}
+.invoiceOfficePage .invoiceRentmanProject>strong{font-size:13px;overflow-wrap:anywhere}
+.invoiceOfficePage .invoiceRentmanGrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr) minmax(70px,.65fr);gap:8px;align-items:start;font-size:12px;padding:8px;border-radius:5px;background:#f8f7f5}
+.invoiceOfficePage .invoiceRentmanGrid>span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.invoiceOfficePage .invoiceRentmanGrid small{color:var(--inv-muted);font-size:11px}
+.invoiceOfficePage .invoiceRentmanTotals{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}
+.invoiceOfficePage .invoiceRentmanWarning{color:var(--inv-amber)!important}
+@media(max-width:900px){.invoiceOfficePage .invoiceBookFooter{flex-wrap:wrap}.invoiceOfficePage .invoiceBookFooterLeft{flex-basis:100%}.invoiceOfficePage .invoiceBookFooter>.invoiceBookNavigation{margin-left:auto}}
+@media(max-width:720px){.invoiceOfficePage .invoiceBookFooterLeft{flex-basis:100%}.invoiceOfficePage .invoiceBookActionPopover,.invoiceOfficePage .invoiceBookActionDetails.invoiceQueueEmailMore .invoiceBookActionPopover{position:fixed;left:8px;right:8px;bottom:145px;width:auto;max-height:50vh}.invoiceOfficePage .invoiceRentmanGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}

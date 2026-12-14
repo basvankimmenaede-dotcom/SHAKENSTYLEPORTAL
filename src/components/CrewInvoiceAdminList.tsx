@@ -3,6 +3,7 @@ import Link from 'next/link';
 import {useEffect,useState} from 'react';
 import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions,InvoiceBookOtherActions} from './InvoiceBook';
 import InvoiceHistoryPanel from './InvoiceHistoryPanel';
+import InvoiceRentmanPlanning from './InvoiceRentmanPlanning';
 import {useRouter} from 'next/navigation';
 import {CheckCircle2,Clock3,MailCheck,AlertTriangle,ChevronDown} from 'lucide-react';
 import InvoiceShiftComparison from '@/components/InvoiceShiftComparison';
@@ -167,6 +168,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
         }))})}>Projectgegevens opslaan</button>
        <button className="button secondary" type="button" onClick={()=>setEditId(null)}>Annuleren</button></div>
      </div>}
+    {!supplierInvoice&&<InvoiceRentmanPlanning memberId={inv.crew_member_id} projectNumbers={editId===inv.id&&editValid?editNumbers:inv.project_numbers} invoiceHours={editId===inv.id?Object.fromEntries(editNumbers.map(n=>[n,editLines[n]?.work_hours||null])):Object.fromEntries(inv.project_lines.map(line=>[line.project_number,line.work_hours]))}/>}
     <InvoiceHistoryPanel input={{id:inv.id,crew_member_id:inv.crew_member_id,supplier_id:inv.supplier_id,invoice_number:inv.invoice_number,total_amount:inv.total_amount,project_numbers:editId===inv.id&&editValid?editNumbers:inv.project_numbers}} revision={inv.status+'|'+(inv.approved_first_by||'')}/>
     <div className="invoiceApprovalSteps">
      {approverIds.filter(Boolean).map((id,i)=>{

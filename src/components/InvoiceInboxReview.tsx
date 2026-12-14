@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions,InvoiceBookOtherActions} from './InvoiceBook';
 import InvoiceHistoryPanel from './InvoiceHistoryPanel';
+import InvoiceRentmanPlanning from './InvoiceRentmanPlanning';
 import type {InvoiceHistoryMatch} from '@/lib/invoice-history';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
@@ -184,7 +185,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       de PDF en de factuurregels geven {auditEuro(item.audit.gross)} aan.
      </p>}
     {item.audit.warnings.length>0&&<p className="invoiceAuditAlert invoiceAuditAlert--warning">{item.audit.warnings.slice(0,3).join(' ')}</p>}
-    {item.preview_comparison?.projects.map(p=><div className={'invoiceAuditShift invoiceAuditShift--'+
+    {sameSuggestedMember&&projectNumbers.join(',')===(item.project_numbers||[]).join(',')&&item.preview_comparison?.projects.map(p=><div className={'invoiceAuditShift invoiceAuditShift--'+
      (p.status==='difference'||p.rateStatus==='difference'?'danger':p.status==='match'&&p.rateStatus==='match'?'success':'warning')} key={p.projectNumber}>
      <strong>Shiftrapport · #{p.projectNumber}</strong>
      <span>Factuur {p.invoicedHours===null?'uren niet herkend':auditQty(p.invoicedHours)+' uur'} ·
@@ -245,6 +246,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     </div>
 
    </div>}
+   {!linked&&partyType==='crew'&&<InvoiceRentmanPlanning memberId={memberId} projectNumbers={projectNumbers.filter(n=>/^\d{4,8}$/.test(n))} invoiceHours={Object.fromEntries(projectNumbers.map(n=>[n,projectLines[n]?.work_hours||null]))}/>}
    {!linked&&<InvoiceHistoryPanel input={{crew_member_id:partyType==='crew'?memberId:null,supplier_id:partyType==='supplier'?supplierId:null,invoice_number:invoiceNumber,total_amount:amountNumber!==null&&Number.isFinite(amountNumber)?amountNumber:null,project_numbers:projectNumbers.filter(n=>/^\d{4,8}$/.test(n))}} revision={item.processed_at||''} onMatches={setHistoryMatches}/>}
    {!linked&&canManage&&canReplace&&<label className="invoiceCorrectionConfirm"><input type="checkbox" checked={replacementConfirmed} onChange={e=>setReplacementConfirmed(e.target.checked)}/><span>Dit is een gecorrigeerde PDF met hetzelfde factuurnummer. Bewaar de eerder afgekeurde versie in het archief en registreer deze nieuwe versie.</span></label>}
    <div className="invoiceReviewFooter">
@@ -265,8 +267,8 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       <Link2 size={15}/> {bookMode?'Koppelen & volgende':partyType==='crew'?'Koppelen aan bartender':'Koppelen aan leverancier'}</button>}</InvoiceBookActions>
    </div>
   </>}
-  <InvoiceBookOtherActions bookMode={bookMode}>{!linked&&<details className="invoiceQueueMore"><summary>Andere actie: bonnetje of duplicaat</summary>
-   <InvoiceAttachmentDecision item={item} review={null} linkedOptions={linkedOptions} canManage={canManage} run={run} busy={busy}/>
+  <InvoiceBookOtherActions bookMode={bookMode}>{!linked&&<details className={'invoiceQueueMore '+(bookMode?'invoiceBookActionDetails':'')}><summary className={bookMode?'button secondary':undefined}>Andere actie: bonnetje of duplicaat</summary>
+   <div className={bookMode?'invoiceBookActionPopover':undefined}><InvoiceAttachmentDecision item={item} review={null} linkedOptions={linkedOptions} canManage={canManage} run={run} busy={busy}/></div>
   </details>}</InvoiceBookOtherActions>
  </div>;
 }
@@ -436,9 +438,9 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
           onClick={()=>run(mail.id,{action:'extract'})}><RefreshCw size={14}/> Automatisch herkennen</button>}</InvoiceBookActions>
         </div>
        </div>}
-      <InvoiceBookOtherActions bookMode={book.active}>{canManage&&<details className="invoiceQueueMore invoiceQueueEmailMore">
-       <summary>E-mail archiveren{mail.attachments?.length>1?' (alle bijlagen)':''}</summary>
-       <div className="invoiceEmailArchiveAction">
+      <InvoiceBookOtherActions bookMode={book.active}>{canManage&&<details className={'invoiceQueueMore invoiceQueueEmailMore '+(book.active?'invoiceBookActionDetails':'')}>
+       <summary className={book.active?'button secondary':undefined}>E-mail archiveren{mail.attachments?.length>1?' (alle bijlagen)':''}</summary>
+       <div className={'invoiceEmailArchiveAction '+(book.active?'invoiceBookActionPopover':'')}>
         {archiveTarget===mail.id?
          <div className="invoiceArchiveInlineEditor">
           <label htmlFor={'archive-reason-'+rowKey}>Archiefreden</label>

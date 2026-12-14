@@ -1,7 +1,7 @@
 'use client';
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowLeft,ChevronLeft,ChevronRight,ExternalLink,CheckCircle2,BookOpen,MoreHorizontal} from 'lucide-react';
+import {ArrowLeft,ChevronLeft,ChevronRight,ExternalLink,CheckCircle2,BookOpen} from 'lucide-react';
 type Outcome='processed'|'correction';
 export function useInvoiceBook(){
  const [keys,setKeys]=useState<string[]|null>(null);
@@ -37,12 +37,11 @@ export function InvoiceBookStart({count,onClick,label='Start factuurcontrole'}:{
 export function InvoiceBookFrame({book,busy,pdfUrl,title,children}:{book:Book;busy:boolean;pdfUrl:string|null;title:string;children:ReactNode}){
  const [footer,setFooter]=useState<HTMLDivElement|null>(null);
  const [other,setOther]=useState<HTMLDivElement|null>(null);
- const menu=useRef<HTMLDetailsElement|null>(null);
  const frame=useRef<HTMLElement|null>(null);
  const done=Object.values(book.outcomes),total=book.keys.length,finished=!book.current;
  const [zoom,setZoom]=useState(false);
  const currentKey=book.current;
- useEffect(()=>{setZoom(false);if(menu.current)menu.current.open=false;},[currentKey]);
+ useEffect(()=>{setZoom(false);},[currentKey]);
  useEffect(()=>{
   function key(e:KeyboardEvent){
    const el=e.target as HTMLElement|null;
@@ -68,6 +67,6 @@ export function InvoiceBookFrame({book,busy,pdfUrl,title,children}:{book:Book;bu
    </div>
    <div className="invoiceBookControl" key={book.current}><div className="invoiceBookPanelHeader"><strong>{title}</strong></div><div className="invoiceBookControlBody"><Footer.Provider value={{primary:footer,other}}>{children}</Footer.Provider></div></div>
   </div>
-  <footer className="invoiceBookFooter"><div className="invoiceBookFooterLeft"><details className="invoiceBookOtherMenu" ref={menu}><summary className="button secondary"><MoreHorizontal size={18}/> Overige acties</summary><div className="invoiceBookOtherContent" ref={setOther}/></details><span className="invoiceBookFooterHint">{book.dirty?'Niet-opgeslagen wijzigingen':done.length+' van '+total+' in deze selectie behandeld'}</span></div><div className="invoiceBookNavigation"><button type="button" className="button secondary" onClick={book.skip} disabled={busy}>Overslaan</button><div className="invoiceBookPrimary" ref={setFooter}/></div></footer></>}
+  <footer className="invoiceBookFooter"><div className="invoiceBookFooterLeft"><div className="invoiceBookOtherContent invoiceBookInlineActions" ref={setOther} aria-label="Overige acties"/><span className="invoiceBookFooterHint">{book.dirty?'Niet-opgeslagen wijzigingen':done.length+' van '+total+' in deze selectie behandeld'}</span></div><div className="invoiceBookNavigation"><button type="button" className="button secondary" onClick={book.skip} disabled={busy}>Overslaan</button><div className="invoiceBookPrimary" ref={setFooter}/></div></footer></>}
  </section>;
 }

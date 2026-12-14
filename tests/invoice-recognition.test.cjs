@@ -1086,11 +1086,11 @@ test('Explicit KOR invoice checks dated labor, parking and zero VAT without gues
  assert.equal(auditInvoiceText(text.split('\n').slice(0,-1).join('\n'),['11121'],375.5).verifiedTotal,false);
 });
 
-test('The book contains one fixed menu for secondary actions and preserves protected direct invoice links',()=>{
+test('The book displays secondary actions in a fixed footer and preserves protected direct invoice links',()=>{
  const book=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceBook.tsx'),'utf8');
  const page=fs.readFileSync(path.join(__dirname,'../src/app/planning/crew-invoices/page.tsx'),'utf8');
  const css=fs.readFileSync(path.join(__dirname,'../src/app/planning/crew-invoices/invoice-office.css'),'utf8');
- assert.match(book,/invoiceBookOtherMenu/);assert.match(book,/createPortal/);assert.match(page,/if\(targetId\).*select\('status'\)/);
+ assert.match(book,/invoiceBookInlineActions/);assert.doesNotMatch(book,/invoiceBookOtherMenu/);assert.match(book,/createPortal/);assert.match(page,/if\(targetId\).*select\('status'\)/);
  assert.match(css,/min-height:40px!important/);assert.match(css,/min-height:44px!important/);
 });
 
@@ -1100,4 +1100,26 @@ test('Manually confirmed supplier identity remains a possible match even if fina
  assert.equal(findCrewInvoiceMatch(input,[m]).suggestedCrewMemberId,'crew');
  assert.equal(findCrewInvoiceMatch(input,[m]).strength,'possible');
  assert.equal(findCrewInvoiceMatch({...input,historicalMemberIds:['different']},[m]).strength,'ambiguous');
+});
+
+const {normalizeInvoiceRentmanShifts}=loadTypeScriptModule('src/lib/invoice-rentman-planning.ts');
+test('Rentman personal overnight assignment keeps date, crew identity, and duration in minutes',()=>{
+ const rows=[{id:1,crewmember:{id:42},function:{name:'Bartender',usageperiod_start:'2026-01-01T17:00:00+01:00'},planperiod_start:'2026-01-01T15:55:00+01:00',planperiod_end:'2026-01-02T05:00:00+01:00'},{id:2,crewmember:{id:43},planperiod_start:'2026-01-01T15:55:00+01:00',planperiod_end:'2026-01-02T05:00:00+01:00'}];
+ const result=normalizeInvoiceRentmanShifts([...rows,rows[0]],42);
+ assert.equal(result.length,1);assert.equal(result[0].minutes,785);assert.equal(result[0].startsAt,rows[0].planperiod_start);
+});
+test('Rentman planning never invents personal times from function times or unzoned strings',()=>{
+ const result=normalizeInvoiceRentmanShifts([{id:1,crewmember:'/crew/42',function:{usageperiod_start:'2026-01-01T10:00:00+01:00'},planperiod_start:'2026-01-01 10:00:00',planperiod_end:null}],42);
+ assert.equal(result.length,1);assert.equal(result[0].startsAt,null);assert.equal(result[0].minutes,null);
+});
+test('Personal Rentman planning is informational in both invoice stages and restricted to billing viewers',()=>{
+ const inbox=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
+ const approval=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoice-planning/route.ts'),'utf8');
+ const panel=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceRentmanPlanning.tsx'),'utf8');
+ assert.match(inbox,/<InvoiceRentmanPlanning memberId=\{memberId\}/);
+ assert.match(approval,/<InvoiceRentmanPlanning memberId=\{inv\.crew_member_id\}/);
+ assert.match(api,/permissionAtLeast\(permission,'view'\)/);
+ assert.match(api,/next\.origin!==origin/);
+ assert.match(panel,/Geen bewijs van gewerkte uren/);
 });
