@@ -1123,3 +1123,13 @@ test('Personal Rentman planning is informational in both invoice stages and rest
  assert.match(api,/next\.origin!==origin/);
  assert.match(panel,/Geen bewijs van gewerkte uren/);
 });
+
+test('Project control displays planning, invoice and reports together with detailed evidence still accessible',()=>{
+ const planning=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceRentmanPlanning.tsx'),'utf8');
+ const approval=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ const history=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceHistoryPanel.tsx'),'utf8');
+ assert.match(planning,/invoiceProjectMetrics/);assert.match(planning,/Verschil planning/);assert.match(planning,/invoiceProjectReportDetails/);assert.match(planning,/<InvoiceShiftComparison comparison=\{comparison\}/);
+ assert.equal((approval.match(/<InvoiceRentmanPlanning /g)||[]).length,1);
+ assert.match(approval,/comparison=\{editId===inv.id\?undefined:review\}/);assert.match(approval,/approvalReview\.differences/);
+ assert.match(history,/invoiceHistoryPanelClear/);
+});

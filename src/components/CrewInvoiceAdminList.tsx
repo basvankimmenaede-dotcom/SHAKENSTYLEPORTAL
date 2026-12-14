@@ -6,7 +6,6 @@ import InvoiceHistoryPanel from './InvoiceHistoryPanel';
 import InvoiceRentmanPlanning from './InvoiceRentmanPlanning';
 import {useRouter} from 'next/navigation';
 import {CheckCircle2,Clock3,MailCheck,AlertTriangle,ChevronDown} from 'lucide-react';
-import InvoiceShiftComparison from '@/components/InvoiceShiftComparison';
 import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
 import {crewInvoiceApprovalReview} from '@/lib/invoice-shift-comparison';
 import {canDeclineInvoice} from '@/lib/invoice-decision';
@@ -140,11 +139,12 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      <ChevronDown className={'invoiceCompactChevron '+(expandedNow?'open':'')} size={18}/>
     </button>}
     {expandedNow&&<div id={'invoice-details-'+inv.id} className="invoiceCompactDetails">
+    <div className="invoiceApprovalFacts"><span>Factuurtotaal <strong>{inv.total_amount===null?'Onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</strong></span><span>{first?'1':'0'}/2 akkoord{second?' · tweede akkoord vastgelegd':''}</span></div>
     {inv.correction_reason&&<p className="muted">Correctiereden: {inv.correction_reason}</p>}
     {supplierInvoice?<div className="invoiceSupplierCompact">
       <strong>Leverancier · {INVOICE_COST_CATEGORY_LABELS[inv.cost_category as InvoiceCostCategory]||'Overig'}</strong>
       <span>{(inv.project_numbers||[]).length?(inv.project_numbers||[]).map(n=>'#'+n).join(' · '):'Algemene kosten'} · Geen shiftrapport nodig</span>
-     </div>:<InvoiceShiftComparison comparison={review}/>} 
+     </div>:<InvoiceRentmanPlanning memberId={inv.crew_member_id} projectNumbers={editId===inv.id&&editValid?editNumbers:inv.project_numbers} invoiceHours={editId===inv.id?Object.fromEntries(editNumbers.map(n=>[n,editLines[n]?.work_hours||null])):Object.fromEntries(inv.project_lines.map(line=>[line.project_number,line.work_hours]))} comparison={editId===inv.id?undefined:review}/>} 
     {canEdit&&editId===inv.id&&<div className="invoiceProjectEditor">
       <strong>Projectgegevens controleren</strong>
       <label><span>Projectnummer(s)</span><input className="input" value={editProjects}
@@ -168,7 +168,6 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
         }))})}>Projectgegevens opslaan</button>
        <button className="button secondary" type="button" onClick={()=>setEditId(null)}>Annuleren</button></div>
      </div>}
-    {!supplierInvoice&&<InvoiceRentmanPlanning memberId={inv.crew_member_id} projectNumbers={editId===inv.id&&editValid?editNumbers:inv.project_numbers} invoiceHours={editId===inv.id?Object.fromEntries(editNumbers.map(n=>[n,editLines[n]?.work_hours||null])):Object.fromEntries(inv.project_lines.map(line=>[line.project_number,line.work_hours]))}/>}
     <InvoiceHistoryPanel input={{id:inv.id,crew_member_id:inv.crew_member_id,supplier_id:inv.supplier_id,invoice_number:inv.invoice_number,total_amount:inv.total_amount,project_numbers:editId===inv.id&&editValid?editNumbers:inv.project_numbers}} revision={inv.status+'|'+(inv.approved_first_by||'')}/>
     <div className="invoiceApprovalSteps">
      {approverIds.filter(Boolean).map((id,i)=>{
@@ -181,8 +180,8 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     </div>
     {forwarding&&<div className="invoiceApprovalWarning"><AlertTriangle size={17}/><span>{inv.forward_error||'Beide akkoorden zijn vastgelegd, maar doorsturen is nog niet bevestigd. Controleer de boekhoudmailbox.'}</span></div>}
     {approved&&<p className="invoiceApprovalForward"><MailCheck size={16}/> PDF doorgestuurd naar {inv.forward_to}.</p>}
-    {allowed&&(hasWarnings||hasDifferences)&&<div className={hasDifferences?'invoiceProcessMessage error':'invoiceApprovalWarning'} role="note">
-      <AlertTriangle size={16}/><div><strong>{hasDifferences?'Afwijking — extra bevestiging vereist':'Controle niet volledig — goedkeuren blijft mogelijk'}</strong>
+    {allowed&&(hasWarnings||hasDifferences)&&<div className={(hasDifferences?'invoiceProcessMessage error':'invoiceApprovalWarning')+' invoiceApprovalCompactNotice'} role="note">
+      <AlertTriangle size={16}/><div><strong>{hasDifferences?'Afwijking — bevestiging vereist':'Controle onvolledig · goedkeuren mogelijk'}</strong>
        <ul style={{margin:'4px 0 0',paddingLeft:18}}>{[...approvalReview.differences,...approvalReview.warnings].map((message,i)=><li key={i}>{message}</li>)}</ul>
       </div>
     </div>}

@@ -2,10 +2,14 @@
 import {useEffect,useState} from 'react';
 import {CalendarClock,RefreshCw} from 'lucide-react';
 import type {RentmanInvoiceProject} from '@/lib/invoice-rentman-planning';
+import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
+import InvoiceShiftComparison from './InvoiceShiftComparison';
 const dt=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const formatted=(value:string|null)=>value?dt.format(new Date(value)):'Onbekend';
+const shortDt=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const shortDate=(value:string|null)=>value?shortDt.format(new Date(value)):'Onbekend';
 const duration=(m:number)=>Math.floor(m/60)+' u'+(m%60?' '+m%60+' min':'');
-export default function InvoiceRentmanPlanning({memberId,projectNumbers,invoiceHours}:{memberId:string|null;projectNumbers:string[];invoiceHours:Record<string,string|number|null>}){
+export default function InvoiceRentmanPlanning({memberId,projectNumbers,invoiceHours,comparison}:{memberId:string|null;projectNumbers:string[];invoiceHours:Record<string,string|number|null>;comparison?:InvoiceCheck}){
  const key=JSON.stringify({memberId,projectNumbers});
  const [revision,setRevision]=useState(0);
  const [data,setData]=useState<{key:string;revision:number;projects?:RentmanInvoiceProject[];error?:string}|null>(null);
@@ -22,20 +26,34 @@ export default function InvoiceRentmanPlanning({memberId,projectNumbers,invoiceH
  // key captures the selected bartender and all project numbers.
  },[key,revision,memberId,projectNumbers.length]);
  const current=data?.key===key&&data.revision===revision?data:null;
- return <section className="invoiceRentmanPlanning" aria-label="Rentman-planning">
-  <header><strong><CalendarClock size={17} style={{verticalAlign:'middle',marginRight:6}}/>Geplande tijden · Rentman</strong><button className="button secondary" type="button" disabled={!memberId||!projectNumbers.length} onClick={()=>setRevision(n=>n+1)}><RefreshCw size={14}/> Vernieuwen</button></header>
-  {!memberId||!projectNumbers.length?<p>Selecteer de bartender en een projectnummer om de persoonlijke planning te zien.</p>:!current?<p role="status">Rentman-planning ophalen…</p>:current.error?<p className="invoiceRentmanWarning" role="alert">{current.error}</p>:current.projects?.map(project=>{
-   const minutes=project.shifts.length&&project.shifts.every(s=>s.minutes!==null)?project.shifts.reduce((sum,s)=>sum+(s.minutes||0),0):null;
-   const claim=invoiceHours[project.number];const billed=claim!==null&&claim!==undefined&&claim!==''&&Number.isFinite(Number(claim))?Number(claim):null;
+ const reportByNumber=new Map((comparison?.projects||[]).map(p=>[p.projectNumber,p]));
+ const liveByNumber=new Map((current?.projects||[]).map(p=>[p.number,p]));
+ const numbers=[...new Set(projectNumbers)];
+ const loading=Boolean(memberId&&numbers.length&&!current);
+ return <section className="invoiceRentmanPlanning invoiceUnifiedProjectControl" aria-label="Projectcontrole">
+  <header><strong><CalendarClock size={16}/> Projectcontrole</strong><button className="button secondary invoiceIconButton invoicePlanningRefresh" type="button" aria-label="Rentman-planning vernieuwen" title="Rentman-planning vernieuwen" disabled={!memberId||!numbers.length||loading} onClick={()=>setRevision(n=>n+1)}><RefreshCw size={15}/></button></header>
+  {!memberId||!numbers.length?<p>Selecteer een bartender en projectnummer.</p>:numbers.map(number=>{
+   const live=liveByNumber.get(number),report=reportByNumber.get(number);
+   const shifts=live?.status==='ok'?live.shifts:[];
+   const minutes=shifts.length&&shifts.every(s=>s.minutes!==null)?shifts.reduce((sum,s)=>sum+(s.minutes||0),0):null;
+   const claim=invoiceHours[number];const billed=claim!==null&&claim!==undefined&&claim!==''&&Number.isFinite(Number(claim))?Number(claim):null;
    const delta=minutes!==null&&billed!==null?Math.round(billed*60)-minutes:null;
-   return <div key={project.number} className="invoiceRentmanProject">
-    <strong>#{project.number}{project.name?' · '+project.name:''}</strong>
-    {project.status!=='ok'?<p className="invoiceRentmanWarning">{project.status==='unknown_project'?'Project niet eenduidig gekoppeld aan Rentman.':'Planning tijdelijk niet beschikbaar.'}</p>:!project.shifts.length?<p className="invoiceRentmanWarning">Geen persoonlijke dienst gevonden in Rentman voor deze bartender.</p>:<>
-     {project.shifts.map(s=><div className="invoiceRentmanGrid" key={s.id}><span><small>Functie</small><strong>{s.role}</strong></span><span><small>Gepland vanaf</small><strong>{formatted(s.startsAt)}</strong></span><span><small>Gepland tot</small><strong>{formatted(s.endsAt)}</strong></span><span><small>Duur</small><strong>{s.minutes===null?'Onbekend':duration(s.minutes)}</strong></span></div>)}
-     <div className="invoiceRentmanTotals"><span>Planning: <strong>{minutes===null?'Onbekend':duration(minutes)}</strong></span><span>Factuur: <strong>{billed===null?'Onbekend':duration(Math.round(billed*60))}</strong></span>{delta!==null&&<span className={Math.abs(delta)>0?'invoiceRentmanWarning':undefined}>Verschil factuur − planning: <strong>{delta>0?'+':delta<0?'−':''}{duration(Math.abs(delta))}</strong></span>}</div>
-    </>}
+   const reportComplete=Boolean(report&&report.plannedShifts>0&&report.submittedShifts>=report.plannedShifts);
+   const reportDifference=reportComplete?report?.differenceHours??null:null;
+   const reportStatus=!report?'Niet gecontroleerd':!report.plannedShifts?'Ontbreekt':reportComplete?'Ingediend':report.submittedShifts+'/'+report.plannedShifts+' ingediend';
+   return <div key={number} className="invoiceRentmanProject">
+    <strong>#{number}{live?.name||report?.projectName?' · '+(live?.name||report?.projectName):''}</strong>
+    <div className="invoiceProjectMetrics">
+     <span><small>Factuur</small><strong>{billed===null?'—':duration(Math.round(billed*60))}</strong></span>
+     <span><small>Rentman</small><strong>{minutes===null?'—':duration(minutes)}</strong></span>
+     <span className={delta!==null&&delta!==0?'invoiceRentmanWarning':''}><small>Verschil planning</small><strong>{delta===null?'—':(delta>0?'+':delta<0?'−':'')+duration(Math.abs(delta))}</strong></span>
+     {comparison&&<span className={!reportComplete?'invoiceRentmanWarning':reportDifference!==null&&Math.abs(reportDifference)>.05?'invoiceProjectDifference':''}><small>Shiftrapport</small><strong>{report?.submittedShifts?duration(Math.round(report.reportedHours*60)):reportStatus}</strong>{report?.submittedShifts&&!reportComplete&&<small>{reportStatus}</small>}{reportDifference!==null&&Math.abs(reportDifference)>.05&&<small>{reportDifference>0?'+':'−'}{duration(Math.round(Math.abs(reportDifference)*60))} verschil</small>}</span>}
+    </div>
+    {loading?<p role="status">Rentman-planning ophalen…</p>:current?.error?<p className="invoiceRentmanWarning" role="alert">{current.error}</p>:live?.status!=='ok'?<p className="invoiceRentmanWarning">{live?.status==='unknown_project'?'Project niet eenduidig gekoppeld aan Rentman.':'Planning tijdelijk niet beschikbaar.'}</p>:!shifts.length?<p className="invoiceRentmanWarning">Geen persoonlijke dienst gevonden in Rentman.</p>:
+     <div className="invoiceProjectShiftRows">{shifts.map(s=><div className="invoiceProjectShiftLine" key={s.id}><span>{s.role}</span><strong title={formatted(s.startsAt)+' – '+formatted(s.endsAt)}>{shortDate(s.startsAt)} – {shortDate(s.endsAt)}</strong><span>{s.minutes===null?'—':duration(s.minutes)}</span></div>)}</div>}
    </div>;
   })}
-  <p>Persoonlijke geplande tijden, inclusief eventuele reistijd. Geen bewijs van gewerkte uren; de shiftrapportcontrole en goedkeuringsregels blijven afzonderlijk gelden.</p>
+  {comparison&&<details className="invoiceProjectReportDetails"><summary>Details shiftrapport, tarieven en onkosten</summary><InvoiceShiftComparison comparison={comparison}/></details>}
+  <p className="invoiceProjectPlanningNote">Rentman-planning is informatief, inclusief eventuele reistijd. Geen bewijs van gewerkte uren.</p>
  </section>;
 }

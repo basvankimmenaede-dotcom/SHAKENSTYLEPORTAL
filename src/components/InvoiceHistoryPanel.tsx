@@ -20,6 +20,8 @@ export default function InvoiceHistoryPanel({input,revision,onMatches}:{input:In
   return ()=>{window.clearTimeout(timer);controller.abort();};
  },[key,party,revision,onMatches]);
  const current=result?.key===key?result:null;
+ const clear=Boolean(party&&current&&!current.error&&!current.matches.length);
+ if(clear)return <section className="invoiceHistoryPanel invoiceHistoryPanelClear" aria-label="Factuurhistorie"><strong>Factuurhistorie</strong><p className="invoiceHistoryClear" title="Geen eerdere factuur met hetzelfde nummer, project of bedrag gevonden."><CheckCircle2 size={15}/> Geen overeenkomsten</p></section>;
  return <section className="invoiceHistoryPanel" aria-label="Factuurhistorie">
   <header><strong>Factuurhistorie</strong><small>Zelfde afzender</small></header>
   {!party?<p className="invoiceHistoryWarning">Kies eerst de bartender of leverancier.</p>:!current?<p role="status">Historie controleren…</p>:current.error?<p className="invoiceHistoryWarning" role="alert">{current.error}</p>:!current.matches.length?
