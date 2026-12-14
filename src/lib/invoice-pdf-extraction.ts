@@ -5,11 +5,11 @@ import {recognizeCrewInvoiceProjects} from '@/lib/invoice-project-directory';
 import {findCrewInvoiceMatch} from '@/lib/crew-invoice-matching';
 import {recognizeReceiptText} from '@/lib/receipt-recognition';
 import {auditInvoiceText} from '@/lib/invoice-line-audit';
-import {priorApprovedIdentities,historicalMatches,plannedCrewIds} from '@/lib/invoice-context';
+import {priorApprovedIdentities,priorConfirmedIdentities,historicalMatches,plannedCrewIds} from '@/lib/invoice-context';
 
 type Attachment={path:string;filename:string;size:number};
 type RecognitionOptions={force?:boolean;upgrade?:boolean};
-const RECOGNITION_VERSION='local-v2';
+const RECOGNITION_VERSION='local-v3';
 
 /**
  * SHAKENSTYLE recognition: entirely local PDF processing, existing planning, approved invoice history and independent audit. No external AI API.
@@ -25,7 +25,7 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
  const {data:members,error:membersError}=await admin.from('crew_portal_members')
   .select('id,full_name,email,rentman_email,login_email_override,invoice_email,company_name,company_alias,rentman_crew_id').eq('portal_deleted',false);
  if(membersError)throw new Error('Crewleden konden niet worden geladen.');
- const history=await priorApprovedIdentities(admin);
+ const [history,confirmed]=await Promise.all([priorApprovedIdentities(admin),priorConfirmedIdentities(admin)]);
  const senderEmail=String(message.sender||'').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]||null;
  const {data:reviewed}=await admin.from('invoice_attachment_reviews').select('attachment_index').eq('message_id',messageId);
  const reviewedIndexes=new Set((reviewed||[]).map(item=>item.attachment_index));
@@ -61,7 +61,7 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
    const match=findCrewInvoiceMatch({
     supplierName:fields.supplier_name,supplierEmail:fields.supplier_email,
     detectedEmails:fields.detected_emails,documentText:fields.raw_text,
-    senderEmail,historicalMemberIds:historicalMatches(text,history),plannedMemberIds:planned
+    senderEmail,historicalMemberIds:historicalMatches(text,history),confirmedMemberIds:historicalMatches(text,confirmed),plannedMemberIds:planned
    },members||[]);
    const notes=[
     likelyShop?'Mogelijke kassabon van '+receipt.supplierName+'. Kies eventueel Bonnetje / projectkosten in plaats van een nieuwe factuur.':null,

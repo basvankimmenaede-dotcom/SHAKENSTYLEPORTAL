@@ -9,7 +9,7 @@ export type CrewMatchMember={
 };
 export type CrewMatchInput={
  supplierName:string|null;supplierEmail:string|null;detectedEmails:string[]|null;documentText?:string|null;
- senderEmail?:string|null;historicalMemberIds?:string[];plannedMemberIds?:string[];
+ senderEmail?:string|null;historicalMemberIds?:string[];confirmedMemberIds?:string[];plannedMemberIds?:string[];
 };
 export type CrewMatchResult={
  suggestedCrewMemberId:string|null;
@@ -23,14 +23,15 @@ export function findCrewInvoiceMatch(input:CrewMatchInput,members:CrewMatchMembe
  // A supplier heading can contain the legal name and a separately registered trade name.
  // Only compare entire delimited segments, never arbitrary substrings of a short name.
  const supplierCompanyKeys=new Set([company,...String(input.supplierName||'').split(/\s+[-–—|]\s+/).map(companyKey)].filter(Boolean));
- const historical=new Set(input.historicalMemberIds||[]),planned=new Set(input.plannedMemberIds||[]);
+ const historical=new Set(input.historicalMemberIds||[]),confirmed=new Set(input.confirmedMemberIds||[]),planned=new Set(input.plannedMemberIds||[]);
+ if(new Set([...historical,...confirmed]).size>1)return {suggestedCrewMemberId:null,strength:'ambiguous',reason:'Eerder bevestigde leveranciersgegevens wijzen naar verschillende crewleden.'};
  const names=issuerNames(input.documentText||'');
  const sender=mailKey(input.senderEmail);
  if(historical.size>1)return {suggestedCrewMemberId:null,strength:'ambiguous',reason:'Eerder goedgekeurde facturen wijzen naar verschillende crewleden.'};
  const pdfEmails=new Set((input.detectedEmails||[]).map(mailKey).filter(Boolean));
  // Company mentions near the top of the invoice can suggest a match when the vendor label is missing.
  const headerKey=companyKey(issuerHeader(input.documentText||'').join(' '));
- type Candidate={id:string;score:number;company:boolean;companyFromText:boolean;personName:boolean;invoiceEmail:boolean;supplierAccountEmail:boolean;pdfEmail:boolean;issuerPerson:boolean;history:boolean;planned:boolean;sender:boolean;plannedSurname:boolean};
+ type Candidate={id:string;score:number;company:boolean;companyFromText:boolean;personName:boolean;invoiceEmail:boolean;supplierAccountEmail:boolean;pdfEmail:boolean;issuerPerson:boolean;history:boolean;planned:boolean;sender:boolean;plannedSurname:boolean;confirmedHistory:boolean};
  const candidates:Candidate[]=[];
  for(const m of members){
   const sameCompany=[m.company_name,m.company_alias].some(n=>supplierCompanyKeys.has(companyKey(n)));
@@ -46,22 +47,23 @@ export function findCrewInvoiceMatch(input:CrewMatchInput,members:CrewMatchMembe
   const supplierAccountEmail=Boolean(supplierEmail)&&otherAddresses.includes(supplierEmail);
   const pdfEmail=[m.invoice_email,...otherAddresses].map(mailKey).filter(Boolean).some(x=>pdfEmails.has(x));
   const issuerPerson=names.some(name=>personNameMatches(name,m.full_name));
-  const history=historical.has(m.id),onProject=planned.has(m.id);
+  const history=historical.has(m.id),confirmedHistory=confirmed.has(m.id),onProject=planned.has(m.id);
   const nameParts=normalizedName.split(' '),surname=nameParts.at(-1)||'';
   const sameSurname=names.some(line=>line.split(/\s+[-–—|]\s+/).some(part=>{const words=part.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ');return words.length>=2&&words.at(-1)===surname&&words[0][0]===nameParts[0][0];}));
   const plannedSurname=onProject&&nameParts.length>=2&&surname.length>=5&&sameSurname&&members.filter(other=>other.id!==m.id&&planned.has(other.id)&&companyKey(other.full_name.split(' ').at(-1))===companyKey(surname)).length===0;
   const senderMatch=Boolean(sender)&&[m.invoice_email,...otherAddresses].map(mailKey).includes(sender);
   // Planning is corroboration, never sufficient on its own. Forwarders may share a mailbox.
-  const identityScore=(sameCompany?4:0)+(companyFromText?3:0)+(personName?2:0)+(invoiceEmail?5:0)+(supplierAccountEmail?3:0)+(pdfEmail?1:0)+(issuerPerson?4:0)+(history?12:0)+(senderMatch?2:0)+(plannedSurname?2:0);
+  const identityScore=(sameCompany?4:0)+(companyFromText?3:0)+(personName?2:0)+(invoiceEmail?5:0)+(supplierAccountEmail?3:0)+(pdfEmail?1:0)+(issuerPerson?4:0)+(history?12:0)+(confirmedHistory?7:0)+(senderMatch?2:0)+(plannedSurname?2:0);
   const score=identityScore+(identityScore&&onProject?2:0);
-  if(score)candidates.push({id:m.id,score,company:sameCompany,companyFromText,personName,invoiceEmail,supplierAccountEmail,pdfEmail,issuerPerson,history,planned:onProject,sender:senderMatch,plannedSurname});
+  if(score)candidates.push({id:m.id,score,company:sameCompany,companyFromText,personName,invoiceEmail,supplierAccountEmail,pdfEmail,issuerPerson,history,planned:onProject,sender:senderMatch,plannedSurname,confirmedHistory});
  }
  if(!candidates.length)return {suggestedCrewMemberId:null,strength:'none',reason:'Geen overeenkomst gevonden. Selecteer de bartender handmatig.'};
  const companyIds=new Set(candidates.filter(c=>c.company||c.companyFromText||c.personName||c.issuerPerson||c.plannedSurname).map(c=>c.id));
- if(historical.size&&companyIds.size&&![...historical].some(id=>companyIds.has(id)))return {suggestedCrewMemberId:null,strength:'ambiguous',reason:'Leveranciersnaam en eerdere goedgekeurde facturen wijzen naar verschillende crewleden.'};
+ const knownIdentity=new Set([...historical,...confirmed]);
+ if(knownIdentity.size&&companyIds.size&&![...knownIdentity].some(id=>companyIds.has(id)))return {suggestedCrewMemberId:null,strength:'ambiguous',reason:'Leveranciersnaam en eerdere goedgekeurde facturen wijzen naar verschillende crewleden.'};
  const supplierEmailIds=new Set(candidates.filter(c=>c.invoiceEmail||c.supplierAccountEmail).map(c=>c.id));
  // Contradictory direct evidence: a supplier company and sender's invoice email refer to different people.
- if((historical.size&&supplierEmailIds.size&&![...historical].some(id=>supplierEmailIds.has(id)))||(companyIds.size>0&&supplierEmailIds.size>0&&![...companyIds].some(id=>supplierEmailIds.has(id)))){
+ if((knownIdentity.size&&supplierEmailIds.size&&![...knownIdentity].some(id=>supplierEmailIds.has(id)))||(companyIds.size>0&&supplierEmailIds.size>0&&![...companyIds].some(id=>supplierEmailIds.has(id)))){
   return {suggestedCrewMemberId:null,strength:'ambiguous',reason:'Bedrijfsnaam en e-mailadres wijzen naar verschillende crewleden. Handmatig controleren.'};
  }
  candidates.sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
@@ -73,6 +75,7 @@ export function findCrewInvoiceMatch(input:CrewMatchInput,members:CrewMatchMembe
  const strong=best.history||((best.company||best.companyFromText)&&email);
  const reason=best.history?'KvK, btw-nummer of IBAN komt overeen met eerder goedgekeurde facturen.':
   strong?'Bedrijfsnaam én factuur-e-mailadres komen overeen.':
+  best.confirmedHistory?'KvK, btw-nummer of IBAN komt overeen met een eerder handmatig gekoppelde factuur; bevestig de koppeling.':
   best.issuerPerson?(best.planned?'Naam/initialen in leveranciersblok én Rentman-planning komen overeen.':'Naam/initialen in leveranciersblok komen overeen; controleer de koppeling.'):
   best.plannedSurname?'Achternaam en eerste initiaal komen overeen met een unieke ingeplande bartender; bevestig de naam.':
   best.sender?'Afzender komt overeen met een crewprofiel; controleer of dit geen doorgestuurde factuur is.':

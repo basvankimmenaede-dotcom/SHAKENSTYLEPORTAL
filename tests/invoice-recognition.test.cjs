@@ -1093,3 +1093,11 @@ test('The book contains one fixed menu for secondary actions and preserves prote
  assert.match(book,/invoiceBookOtherMenu/);assert.match(book,/createPortal/);assert.match(page,/if\(targetId\).*select\('status'\)/);
  assert.match(css,/min-height:40px!important/);assert.match(css,/min-height:44px!important/);
 });
+
+test('Manually confirmed supplier identity remains a possible match even if financial invoice was rejected',()=>{
+ const m={id:'crew',full_name:'Alex Example',company_name:null,company_alias:null,invoice_email:null,email:null,rentman_email:null,login_email_override:null};
+ const input={supplierName:'Unknown trade name',supplierEmail:null,detectedEmails:[],confirmedMemberIds:['crew']};
+ assert.equal(findCrewInvoiceMatch(input,[m]).suggestedCrewMemberId,'crew');
+ assert.equal(findCrewInvoiceMatch(input,[m]).strength,'possible');
+ assert.equal(findCrewInvoiceMatch({...input,historicalMemberIds:['different']},[m]).strength,'ambiguous');
+});
