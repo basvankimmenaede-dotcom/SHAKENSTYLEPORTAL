@@ -3,7 +3,9 @@ const normalize=(s:string)=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').t
 const compact=(s:string)=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
 export function issuerHeader(text:string){
  const lines=text.normalize('NFKC').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).slice(0,40);
- const end=lines.findIndex(x=>/^(?:SHAKE\s*'?N?\s*STYLE|factuur(?:nummer|datum)?\b|invoice(?:\s*(?:no|date))?\b|bill\s*to\b|aan\s*:|debiteur\s*:)/i.test(x));
+ const explicit=lines.findIndex(x=>/^(?:van|from|leverancier|supplier|afzender)\s*:\s*$/i.test(x));
+ if(explicit>=0){const after=lines.slice(explicit+1),stop=after.findIndex(x=>/^(?:factuur\s+aan\b|invoice\s+to\b|bill\s*to\b|aan\s*:|debiteur\s*:|SHAKE\s*['’]?N?\s*STYLE|klusvermelding\b|projectnummer\b)/i.test(x));return after.slice(0,stop>=0?stop:12);}
+ const end=lines.findIndex(x=>/^(?:SHAKE\s*['’]?N?\s*STYLE|factuur(?:nummer|datum)?\b|invoice(?:\s*(?:no|date))?\b|bill\s*to\b|aan\s*:|debiteur\s*:)/i.test(x));
  return (end>=0?lines.slice(0,end):lines.slice(0,12));
 }
 export function issuerNames(text:string){

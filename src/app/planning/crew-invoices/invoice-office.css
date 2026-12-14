@@ -128,3 +128,12 @@
  .invoiceOfficePage .invoiceBookProgress{font-size:12px}
  .invoiceOfficePage .invoiceBookNavigation{gap:5px}
 }
+
+.invoiceOfficePage .invoiceArchiveEntry summary{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr) 120px minmax(0,1.6fr) 20px;align-items:center;gap:12px;padding:10px 16px;min-height:58px}
+.invoiceOfficePage .invoiceArchiveFile strong{font-size:13px;overflow-wrap:anywhere}
+.invoiceOfficePage .invoiceArchiveFile small,.invoiceOfficePage .invoiceArchiveState small{font-size:11px;color:var(--inv-muted)}
+.invoiceOfficePage .invoiceArchiveState{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.invoiceOfficePage .invoiceCorrectionConfirm{display:flex;align-items:flex-start;gap:9px;padding:12px;border:1px solid #e8c996;background:#fff8ec;border-radius:6px;color:#68471f;font-size:13px}
+.invoiceOfficePage .invoiceCorrectionConfirm input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:var(--inv-orange)}
+@media(max-width:980px){.invoiceOfficePage .invoiceArchiveEntry summary{grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr) 100px minmax(0,1.2fr) 16px;gap:8px;padding:10px 12px}.invoiceOfficePage .invoiceArchiveEntry summary>span:nth-child(3){display:block}}
+@media(max-width:720px){.invoiceOfficePage .invoiceArchiveEntry summary{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 18px;gap:6px 8px}.invoiceOfficePage .invoiceArchiveFile{grid-column:1;grid-row:1}.invoiceOfficePage .invoiceArchiveEntry .invoiceQueueProject{grid-column:1;grid-row:2}.invoiceOfficePage .invoiceArchiveEntry .invoiceQueuePrice{grid-column:2;grid-row:1}.invoiceOfficePage .invoiceArchiveEntry summary>span:nth-child(4){display:flex;grid-column:2;grid-row:2;justify-content:flex-end}.invoiceOfficePage .invoiceArchiveEntry summary>span:last-child{grid-column:3;grid-row:1}}

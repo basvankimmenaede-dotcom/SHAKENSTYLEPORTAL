@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions} from './InvoiceBook';
 import InvoiceHistoryPanel from './InvoiceHistoryPanel';
+import type {InvoiceHistoryMatch} from '@/lib/invoice-history';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import type {InvoiceLineAudit} from '@/lib/invoice-line-audit';
@@ -22,7 +23,8 @@ type Extraction={
  preview_comparison?:InvoiceCheck|null;
  recognition_total_amount?:number|null;
  existing_invoice?:{id:string;invoice_number:string;status:string;invoice_date:string|null;total_amount:number|null;
-  name:string;project_numbers:string[];exact_match:boolean}|null;
+  name:string;project_numbers:string[];exact_match:boolean;crew_member_id?:string|null;supplier_id?:string|null}|null;
+ history_count?:number;
 };
 function existingInvoiceUrl(inv:{id:string;invoice_number:string;status:string}){
  const view=['approved','rejected'].includes(inv.status)?'archive':'approve';
@@ -44,6 +46,8 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
  const supplierSuggestion=suppliers.find(s=>s.company_name.toLowerCase()===String(item.supplier_name||'').trim().toLowerCase());
  const [partyType,setPartyType]=useState<'crew'|'supplier'>(supplierSuggestion&&!item.suggested_crew_member_id?'supplier':'crew');
  const [memberId,setMemberId]=useState(item.suggested_crew_member_id||'');
+ const [historyMatches,setHistoryMatches]=useState<InvoiceHistoryMatch[]|null>(null);
+ const [replacementConfirmed,setReplacementConfirmed]=useState(false);
  const [supplierId,setSupplierId]=useState(supplierSuggestion?.id||'');
  const [category,setCategory]=useState<InvoiceCostCategory>(supplierSuggestion?.default_cost_category||'overig');
  const [invoiceNumber,setInvoiceNumber]=useState(item.invoice_number||'');
@@ -80,6 +84,11 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
  const knownHours=numericHours.length===projectNumbers.length&&projectNumbers.length>0;
  const totalWork=knownHours?numericHours.reduce((sum,v)=>sum+Number(v||0),0):null;
  const amountNumber=totalAmount===''?null:Number(totalAmount);
+ const priorNumber=historyMatches?.filter(m=>m.sameNumber)||[];
+ const canReplace=priorNumber.length>0&&priorNumber.every(m=>m.canReplace);
+ const historyKey=[memberId,supplierId,partyType,invoiceNumber,totalAmount,projectText].join('|');
+ useEffect(()=>{setReplacementConfirmed(false);},[historyKey]);
+ const existingRelevant=item.existing_invoice&&(partyType==='crew'?item.existing_invoice.crew_member_id===memberId:item.existing_invoice.supplier_id===supplierId)&&item.existing_invoice.invoice_number.trim().toLowerCase()===invoiceNumber.trim().toLowerCase();
  const amountIsCorrect=Boolean(item.audit?.verifiedTotal&&item.audit.gross!==null
   &&amountNumber!==null&&Number.isFinite(amountNumber)
   &&Math.abs(item.audit.gross-amountNumber)<=0.02);
@@ -107,7 +116,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     <button type="button" className="button secondary" disabled={busy} onClick={()=>run(item.message_id,{action:'extract'})}>Opnieuw herkennen</button>
    </div>}
   </div>:<>
-   {!linked&&item.existing_invoice&&<div className="invoiceDuplicateNotice" role="status">
+   {!linked&&existingRelevant&&item.existing_invoice&&<div className="invoiceDuplicateNotice" role="status">
     <div><strong>{item.existing_invoice.status==='rejected'?'Eerder afgekeurd – mogelijke correctie':item.existing_invoice.exact_match?'Mogelijk duplicaat':'Mogelijk dubbel factuurnummer'}</strong>
       <span>{item.existing_invoice.name} · {item.existing_invoice.invoice_number} ·
        {item.existing_invoice.total_amount===null?' bedrag onbekend':
@@ -236,7 +245,8 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     </div>
 
    </div>}
-   {!linked&&<InvoiceHistoryPanel input={{crew_member_id:partyType==='crew'?memberId:null,supplier_id:partyType==='supplier'?supplierId:null,invoice_number:invoiceNumber,total_amount:amountNumber!==null&&Number.isFinite(amountNumber)?amountNumber:null,project_numbers:projectNumbers.filter(n=>/^\d{4,8}$/.test(n))}} revision={item.processed_at||''}/>}
+   {!linked&&<InvoiceHistoryPanel input={{crew_member_id:partyType==='crew'?memberId:null,supplier_id:partyType==='supplier'?supplierId:null,invoice_number:invoiceNumber,total_amount:amountNumber!==null&&Number.isFinite(amountNumber)?amountNumber:null,project_numbers:projectNumbers.filter(n=>/^\d{4,8}$/.test(n))}} revision={item.processed_at||''} onMatches={setHistoryMatches}/>}
+   {!linked&&canManage&&canReplace&&<label className="invoiceCorrectionConfirm"><input type="checkbox" checked={replacementConfirmed} onChange={e=>setReplacementConfirmed(e.target.checked)}/><span>Dit is een gecorrigeerde PDF met hetzelfde factuurnummer. Bewaar de eerder afgekeurde versie in het archief en registreer deze nieuwe versie.</span></label>}
    <div className="invoiceReviewFooter">
     <span>{linked?'Deze factuur is gekoppeld.':partyType==='supplier'?'Controleer de gegevens met de originele PDF. Projectkoppeling is optioneel.':'Controleer de herkende gegevens met de PDF. Je moet de koppeling altijd zelf bevestigen.'}</span>
     {!linked&&canManage&&<button className="button secondary" type="button" disabled={busy} onClick={()=>{
@@ -244,8 +254,8 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
        void run(item.message_id,{action:'extract'});
     }}>Opnieuw herkennen</button>}
     <InvoiceBookActions bookMode={bookMode}>{!linked&&canManage&&<button className="button orange" type="button"
-      disabled={busy||(partyType==='crew'?!memberId:!supplierId)||!projectFormatValid||!invoiceNumber.trim()||totalAmount.trim()===''||!Number.isFinite(Number(totalAmount))}
-      onClick={()=>run(item.message_id,{action:'link',extractionId:item.id,partyType,memberId,supplierId,costCategory:category,invoiceNumber:invoiceNumber.trim(),invoiceDate,totalAmount:Number(totalAmount),
+      disabled={busy||(canReplace&&!replacementConfirmed)||(partyType==='crew'?!memberId:!supplierId)||!projectFormatValid||!invoiceNumber.trim()||totalAmount.trim()===''||!Number.isFinite(Number(totalAmount))}
+      onClick={()=>run(item.message_id,{action:'link',extractionId:item.id,partyType,memberId,supplierId,replaceRejected:canReplace&&replacementConfirmed,costCategory:category,invoiceNumber:invoiceNumber.trim(),invoiceDate,totalAmount:Number(totalAmount),
        projectNumbers,projectLines:partyType==='crew'?projectNumbers.map(project_number=>({
         project_number,work_hours:projectLines[project_number]?.work_hours||null,
         hourly_rate:projectLines[project_number]?.hourly_rate||null,
@@ -367,7 +377,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
     const financialTone=amountMismatch?'danger':audit?.verifiedTotal?'success':'warning';
     const financialLabel=amountMismatch?'Bedrag wijkt af':audit?.verifiedTotal?'Bedrag klopt':'Bedrag controleren';
     const checks=item?.preview_comparison?.projects||[];
-    const shiftDifference=checks.some(p=>p.status==='difference'||p.rateStatus==='difference'
+    const shiftDifference=checks.some(p=>p.status==='difference'&&p.plannedShifts>0&&p.submittedShifts>=p.plannedShifts||p.rateStatus==='difference'
       ||(p.cumulativeOverbilledHours||0)>0.05);
     const shiftMatch=checks.length>0&&checks.every(p=>p.status==='match'&&p.rateStatus==='match');
     const shiftTone=shiftDifference?'danger':shiftMatch?'success':'warning';
@@ -392,11 +402,12 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
        {review?<span className="invoiceQueueFlag invoiceQueueFlag--neutral">
         {review.classification==='receipt'?'Bonnetje':review.classification==='ignored'?'Niet relevant':'Bewijsstuk'}
        </span>:item?.status==='linked'?<span className="invoiceQueueFlag invoiceQueueFlag--neutral">Gekoppeld</span>:
-        exactDuplicate?<span className="invoiceQueueFlag invoiceQueueFlag--danger">Dubbele factuur</span>:
+        exactDuplicate?<span className="invoiceQueueFlag invoiceQueueFlag--danger">Mogelijk duplicaat</span>:
         item?.status==='failed'?<span className="invoiceQueueFlag invoiceQueueFlag--danger">PDF mislukt</span>:
         !item?<span className="invoiceQueueFlag invoiceQueueFlag--warning">Nog uitlezen</span>:
         <>
          {crewNotRecognized&&<span className="invoiceQueueFlag invoiceQueueFlag--danger">Bartender niet herkend</span>}
+         {Boolean(item?.history_count)&&<span className="invoiceQueueFlag invoiceQueueFlag--warning">Eerder gefactureerd</span>}
          <span className={'invoiceQueueFlag invoiceQueueFlag--'+financialTone}>{financialLabel}</span>
          <span className={'invoiceQueueFlag invoiceQueueFlag--'+shiftTone}>{shiftLabel}</span>
         </>}

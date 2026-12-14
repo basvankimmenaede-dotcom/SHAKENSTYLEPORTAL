@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import './invoice-office.css';
+import {loadInvoiceHistoryBatch} from '@/lib/invoice-history-server';
 import {requireModulePermission,permissionAtLeast} from '@/lib/auth';
 import {createAdminClient} from '@/lib/supabase/admin';
 import CrewInvoiceAdminList from '@/components/CrewInvoiceAdminList';
@@ -112,7 +113,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   throw new Error('Het factuuroverzicht kon niet volledig worden geladen.');
  type RawInvoice={
   id:string;crew_member_id:string|null;supplier_id:string|null;cost_category:string|null;invoice_number:string;total_amount:number|null;status:string;
-  correction_reason:string|null;created_at:string;updated_at:string;approved_first_by:string|null;approved_second_by:string|null;
+  correction_reason:string|null;invoice_date:string|null;created_at:string;updated_at:string;approved_first_by:string|null;approved_second_by:string|null;
   approval_policy_one:string|null;approval_policy_two:string|null;forward_to:string|null;
   forward_attempted_at:string|null;forwarded_at:string|null;forward_error:string|null;
   project_numbers:string[];project_lines:unknown;
@@ -169,8 +170,9 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
    id:i.id,crew_member_id:i.crew_member_id!,project_numbers:i.project_numbers,project_lines:i.project_lines
   })),...pendingForComparison
  ]);
+ const historyById=await loadInvoiceHistoryBatch(db,[...rawInvoices.map(inv=>({id:inv.id,crew_member_id:inv.crew_member_id,supplier_id:inv.supplier_id,invoice_number:inv.invoice_number,total_amount:inv.total_amount,project_numbers:inv.project_numbers})),...(openPdfs.data||[]).filter(e=>!e.linked_invoice_id).map(e=>{const crew=effectiveMatches.get(e.id)?.suggestedCrewMemberId||null;const supplier=crew?null:suppliers.find(s=>s.company_name.trim().toLowerCase()===String(e.supplier_name||'').trim().toLowerCase())?.id||null;return {id:String(e.id),crew_member_id:crew,supplier_id:supplier,invoice_number:e.invoice_number,total_amount:auditMap.get(e.id)?.verifiedTotal?auditMap.get(e.id)?.gross:e.total_amount,project_numbers:e.project_numbers||[]};})]);
  const allMapped=rawInvoices.map(inv=>({
-  ...inv,project_numbers:inv.project_numbers||[],
+  ...inv,history_count:historyById.get(inv.id)?.length||0,project_numbers:inv.project_numbers||[],
   project_lines:Array.isArray(inv.project_lines)?inv.project_lines:[],
   extraction_id:linkedMap.get(inv.id)||null,
   billing_item_id:billingMap.get(inv.id)||null,
@@ -181,7 +183,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   return Boolean(check&&['difference','missing_report'].includes(check.status))
    ||Boolean(check?.projects.some(project=>project.rateStatus
     &&project.rateStatus!=='match'&&project.rateStatus!=='not_checked'))
-   ||Boolean(check?.projects.some(project=>Boolean(project.previousInvoiceClaims?.length)));
+   ||Boolean(check?.projects.some(project=>Boolean(project.previousInvoiceClaims?.length)))||Boolean(inv.history_count);
  }) :allMapped;
  const filteredInvoices=view==='differences'?visibleInvoices.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE):visibleInvoices;
  // Check every incoming PDF against registered invoices, INCLUDING the archive.
@@ -210,17 +212,17 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   const exact=duplicateCandidates.find(row=>row.status!=='rejected'&&e.invoice_date===row.invoice_date
    &&visibleGross!==null&&row.total_amount!==null
    &&Math.abs(visibleGross-Number(row.total_amount))<0.01);
-  const existing=exact||duplicateCandidates[0];
+  const existing=exact||duplicateCandidates.find(row=>row.status!=='rejected')||duplicateCandidates[0];
   const existingInvoice=existing?{
    id:existing.id,invoice_number:existing.invoice_number,status:existing.status,
    invoice_date:existing.invoice_date,total_amount:existing.total_amount===null?null:Number(existing.total_amount),
    name:existing.supplier_id?supplierNames.get(existing.supplier_id)||'Leverancier':
     names.get(existing.crew_member_id||'')||'Bartender',
-   project_numbers:existing.project_numbers||[],exact_match:Boolean(exact)
+   project_numbers:existing.project_numbers||[],crew_member_id:existing.crew_member_id||null,supplier_id:existing.supplier_id||null,exact_match:Boolean(exact)
   }:null;
   return {...safe,total_amount:visibleGross,
    recognition_total_amount:grossMismatch?storedGross:null,
-   existing_invoice:existingInvoice,suggested_crew_member_id:match.suggestedCrewMemberId,
+   existing_invoice:existingInvoice,history_count:historyById.get(e.id)?.length||0,suggested_crew_member_id:match.suggestedCrewMemberId,
    match_strength:match.strength,match_reason:match.reason,
    project_lines:audit?auditedClaims(e.project_lines,audit):e.project_lines,
    audit,preview_comparison:comparisons[e.id]||null};
@@ -273,7 +275,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     canManage={canManage} currentUserId={session.user.id} approvers={approvers}
     configuredOne={config.approver_one||''} configuredTwo={config.approver_two||''}
     configuredForwardTo={config.forward_email}/>:
-    <div className="notice">Geen bekende afwijkingen in deze selectie. Onvolledig herkende facturen staan onder Te controleren.</div>}
+    <div className="notice">Geen bekende afwijkingen in deze selectie. Onvolledig herkende facturen staan onder Nieuw binnengekomen.</div>}
    {pager(view,page,visibleInvoices.length,searchQuery)}
   </>:view==='open'?<>
    <section className="invoiceOfficeInbox">

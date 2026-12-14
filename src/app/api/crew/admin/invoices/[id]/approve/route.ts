@@ -72,9 +72,12 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    if(!invoiceDifferencesConfirmed(approvalReview,body?.confirmedDifferences))
     return NextResponse.json({error:'Bevestig de actuele afwijkingen voordat je goedkeurt.',confirmationRequired:approvalReview.differences,warnings:approvalReview.warnings},{status:409});
   }catch(error){
-   console.error('Unable to verify crew invoice against shift reports',error);
+   console.error('Unable to verify crew invoice against shift reports or history',error);
    return NextResponse.json({error:'Shiftrapportcontrole tijdelijk niet beschikbaar. Factuur niet goedgekeurd.'},{status:503});
   }
+ }else if(invoice.supplier_id){
+  try{const history=await loadInvoiceHistory(admin,{id:invoice.id,supplier_id:invoice.supplier_id,invoice_number:invoice.invoice_number,total_amount:invoice.total_amount,project_numbers:invoice.project_numbers});approvalReview.warnings.push(...history.map(m=>'Factuur '+m.invoiceNumber+' ('+m.status+'): '+historyWarning(m)));}
+  catch{return NextResponse.json({error:'Factuurhistorie tijdelijk niet beschikbaar.'},{status:503});}
  }
  const reviewAudit=(approvalReview.warnings.length?' Waarschuwingen: '+approvalReview.warnings.join(' | '):'')+(approvalReview.differences.length?' Afwijkingen expliciet bevestigd: '+approvalReview.differences.join(' | '):'');
  const now=new Date().toISOString();

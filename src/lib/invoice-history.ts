@@ -1,7 +1,7 @@
 /** The same payer can invoice in parts; matching data is evidence, never automatic rejection. */
 export type InvoiceHistoryInput={id?:string;crew_member_id?:string|null;supplier_id?:string|null;invoice_number?:string|null;total_amount?:number|string|null;project_numbers?:string[]|null};
-export type InvoiceHistoryRow=InvoiceHistoryInput&{id:string;invoice_date?:string|null;status:string;project_lines?:unknown};
-export type InvoiceHistoryMatch={id:string;invoiceNumber:string;invoiceDate:string|null;amount:number|null;status:string;projects:string[];overlap:string[];sameNumber:boolean;sameAmount:boolean;workHours:number|null};
+export type InvoiceHistoryRow=InvoiceHistoryInput&{id:string;invoice_date?:string|null;status:string;project_lines?:unknown;forwarded_at?:string|null;forward_attempted_at?:string|null;approved_second_by?:string|null};
+export type InvoiceHistoryMatch={id:string;invoiceNumber:string;invoiceDate:string|null;amount:number|null;status:string;projects:string[];overlap:string[];sameNumber:boolean;sameAmount:boolean;workHours:number|null;canReplace:boolean};
 const numberKey=(v:unknown)=>String(v??'').trim().toLowerCase();
 const money=(v:unknown)=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Math.round(Number(v)*100);
 const projects=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(String).filter(n=>/^\d{4,8}$/.test(n)))]:[];
@@ -15,7 +15,7 @@ export function matchInvoiceHistory(input:InvoiceHistoryInput,rows:InvoiceHistor
   if(!sameNumber&&!sameAmount&&!overlap.length)return [];
   const relevant=lines.filter(l=>overlap.includes(String(l?.project_number)));
   const workHours=relevant.length&&relevant.every(l=>l.work_hours!==null&&l.work_hours!==undefined&&l.work_hours!==''&&Number.isFinite(Number(l.work_hours)))?Math.round(relevant.reduce((s,l)=>s+Number(l.work_hours),0)*100)/100:null;
-  return [{id:row.id,invoiceNumber:String(row.invoice_number||''),invoiceDate:row.invoice_date||null,amount:money(row.total_amount)===null?null:money(row.total_amount)!/100,status:row.status,projects:ps,overlap,sameNumber,sameAmount,workHours}];
+  return [{id:row.id,invoiceNumber:String(row.invoice_number||''),invoiceDate:row.invoice_date||null,amount:money(row.total_amount)===null?null:money(row.total_amount)!/100,status:row.status,projects:ps,overlap,sameNumber,sameAmount,workHours,canReplace:row.status==='rejected'&&!row.forwarded_at&&!row.forward_attempted_at&&!row.approved_second_by}];
  }).sort((a,b)=>Number(b.sameNumber)-Number(a.sameNumber)||b.overlap.length-a.overlap.length||Number(b.sameAmount)-Number(a.sameAmount)||(b.invoiceDate||'').localeCompare(a.invoiceDate||''));
 }
 export function historyInvoiceUrl(m:{id:string;status:string}){

@@ -12,7 +12,7 @@ import {canDeclineInvoice} from '@/lib/invoice-decision';
 import {INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory} from '@/lib/invoice-suppliers';
 
 type Invoice={
- id:string;crew_member_id:string|null;invoice_date?:string|null;extraction_id:string|null;supplier_id:string|null;billing_item_id:string|null;cost_category:string|null;invoice_number:string;name:string;total_amount:number|null;status:string;
+ id:string;crew_member_id:string|null;invoice_date?:string|null;history_count?:number;extraction_id:string|null;supplier_id:string|null;billing_item_id:string|null;cost_category:string|null;invoice_number:string;name:string;total_amount:number|null;status:string;
  correction_reason:string|null;created_at:string;approved_first_by:string|null;approved_second_by:string|null;
  project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
  approval_policy_one:string|null;approval_policy_two:string|null;forward_to:string|null;
@@ -115,7 +115,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const hasDifferences=approvalReview.differences.length>0;
    const hasWarnings=approvalReview.warnings.length>0;
    const canEdit=canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
-   const priorInvoiceExists=review.projects.some(p=>Boolean(p.previousInvoiceClaims?.length));
+   const priorInvoiceExists=Boolean(inv.history_count)||review.projects.some(p=>Boolean(p.previousInvoiceClaims?.length));
    const comparisonLabel=supplierInvoice?'Leverancier':hasDifferences?'Afwijking':
     hasWarnings?'Controle nodig':priorInvoiceExists?'Eerder gefactureerd':
     'Uren & tarief kloppen';
@@ -131,6 +131,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      <span className="invoiceCompactAmount">{inv.total_amount===null?'Bedrag onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</span>
      <span className="invoiceCompactFlags">
       <span className={'invoiceCompactComparison '+(supplierInvoice?'':hasDifferences?'danger':hasWarnings||priorInvoiceExists?'attention':'match')}>{comparisonLabel}</span>
+      {Boolean(inv.history_count)&&<span className="invoiceQueueFlag invoiceQueueFlag--warning">Eerder gefactureerd</span>}
       <span className="invoiceCompactProgress">{second?'2/2 akkoord':first?'1/2 akkoord':'0/2 akkoord'}</span>
       {(forwarding||inv.status==='correction_sending'||inv.status==='correction_needed')&&
        <span className="invoiceCompactState">{forwarding?'Verzending controleren':labels[inv.status]}</span>}

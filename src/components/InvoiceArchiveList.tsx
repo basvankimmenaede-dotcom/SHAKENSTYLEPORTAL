@@ -38,14 +38,14 @@ export default function InvoiceArchiveList({invoices,emails,comparisons,canManag
  return <div className="invoiceArchiveList">
   {error&&<p className="invoiceReviewMessage error" role="alert">{error}</p>}
   {!invoices.length&&!emails.length&&<div className="notice">Geen documenten in het archief voor deze selectie.</div>}
+  {invoices.length>0&&<div className="invoiceListHead"><span>Bartender / leverancier</span><span>Project · uren</span><span>Bedrag</span><span>Status · datum</span><span/></div>}
   {invoices.map(inv=>{const rejected=inv.status==='rejected';return <details id={'invoice-'+inv.id} open={highlightedInvoiceId===inv.id}
        className={'invoiceArchiveEntry '+(highlightedInvoiceId===inv.id?'invoiceFocused':'')} key={inv.id}>
    <summary>
-    <span className="invoiceArchiveFile"><FileText size={18}/><span><strong>{inv.name} · {inv.invoice_number}</strong>
-     <small>{(inv.project_numbers||[]).map(n=>'#'+n).join(' · ')||(inv.supplier_id?'Algemene kosten':'Projectnummer niet vastgelegd')}</small></span></span>
-    <span>{inv.total_amount===null?'Bedrag onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</span>
-    <span>{date(rejected?inv.updated_at:inv.forwarded_at)}</span>
-    <span className={'invoiceReviewStatus '+(rejected?'rejected':'linked')}>{rejected?'Afgekeurd':'Afgehandeld'}</span>
+    <span className="invoiceArchiveFile"><FileText size={18}/><span><strong>{inv.name}</strong><small>{inv.invoice_number}</small></span></span>
+    <span className="invoiceQueueProject"><strong>{(inv.project_numbers||[]).map(n=>'#'+n).join(' · ')||(inv.supplier_id?'Algemene kosten':'Projectnummer niet vastgelegd')}</strong><small>{inv.project_lines?.length&&inv.project_lines.every(l=>l.work_hours!==null)?inv.project_lines.reduce((sum,l)=>sum+Number(l.work_hours||0),0).toLocaleString('nl-NL')+' uur':'—'}</small></span>
+    <span className="invoiceQueuePrice">{inv.total_amount===null?'Bedrag onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</span>
+    <span className="invoiceArchiveState"><span className={'invoiceReviewStatus '+(rejected?'rejected':'linked')}>{rejected?'Afgekeurd':'Afgehandeld'}</span><small>{date(rejected?inv.updated_at:inv.forwarded_at)}</small></span>
     <span>⌄</span>
    </summary>
    <div className="invoiceArchiveEntryDetail">

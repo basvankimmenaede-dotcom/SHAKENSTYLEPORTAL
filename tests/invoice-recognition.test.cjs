@@ -1057,5 +1057,31 @@ test('History is refreshed on approval server and project/amount warnings do not
  const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/approve/route.ts'),'utf8');
  const link=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoice-extraction/[id]/route.ts'),'utf8');
  assert.match(api,/await loadInvoiceHistory/);assert.match(api,/approvalReview\.warnings\.push/);
- assert.match(link,/history\.find\(m=>m\.sameNumber\)/);
+ assert.match(link,/history\.filter\(m=>m\.sameNumber\)/);
+});
+
+test('Rejected number can be replaced only after explicit confirmation; live numbers remain unique',()=>{
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoice-extraction/[id]/route.ts'),'utf8');
+ const sql=fs.readFileSync(path.join(__dirname,'../docs/invoice-corrected-number-index.sql'),'utf8');
+ assert.match(api,/sameNumbers\.every\(m=>m\.canReplace\)&&body\.replaceRejected===true/);
+ assert.match(api,/createHash\('sha256'\)/);assert.match(sql,/status is distinct from 'rejected'/);
+ const [m]=matchInvoiceHistory({crew_member_id:'c',invoice_number:'X' },[{id:'old',crew_member_id:'c',invoice_number:'X',status:'rejected',forwarded_at:'2026-01-01'}]);
+ assert.equal(m.canReplace,false);
+});
+test('Explicit issuer block after invoice heading excludes the recipient identity',()=>{
+ const x=identity.invoiceIdentifiers('Factuur\nFactuurnummer: 12\nVan:\nA Example\nKvK: 12345678\nFactuur aan:\nOther\nKvK: 87654321');
+ assert.equal(x.join(','),'kvk:12345678');
+});
+test('Unique planned surname with matching initial suggests but never strongly verifies nickname',()=>{
+ const member={id:'planned',full_name:'Alex Example',company_name:null,company_alias:null,invoice_email:null,email:null,rentman_email:null,login_email_override:null};
+ const input={supplierName:'Alexander Example - Trade',supplierEmail:null,detectedEmails:[],documentText:'Factuur\nVan:\nAlexander Example - Trade\nKvK: 12345678\nFactuur aan:\nOffice',plannedMemberIds:['planned']};
+ assert.equal(findCrewInvoiceMatch(input,[member]).suggestedCrewMemberId,'planned');
+ assert.equal(findCrewInvoiceMatch(input,[member]).strength,'possible');
+ assert.equal(findCrewInvoiceMatch({...input,plannedMemberIds:[]},[member]).suggestedCrewMemberId,null);
+});
+test('Explicit KOR invoice checks dated labor, parking and zero VAT without guessing tax',()=>{
+ const text='Klusvermelding: 11121 | Catering\nDatum Tijd Uren Uurtarief Subtotaal\n12-12-2026 16:00 - 05:00 13:00 € 27,00 € 351,00\nParkeerkosten € 24,50\nTotaal te betalen: € 375,50\nDeze factuur is vrijgesteld van btw op grond van de Kleineondernemersregeling (KOR).';
+ const x=auditInvoiceText(text,['11121'],375.5);
+ assert.equal(x.verifiedTotal,true);assert.equal(x.workHours,13);assert.equal(x.expenses,24.5);assert.equal(x.vat,0);assert.equal(x.gross,375.5);
+ assert.equal(auditInvoiceText(text.split('\n').slice(0,-1).join('\n'),['11121'],375.5).verifiedTotal,false);
 });

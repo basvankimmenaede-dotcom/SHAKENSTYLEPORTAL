@@ -1,5 +1,5 @@
 'use client';
-import {createContext,useContext,useEffect,useState,type ReactNode} from 'react';
+import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowLeft,ChevronLeft,ChevronRight,ExternalLink,CheckCircle2,BookOpen} from 'lucide-react';
 type Outcome='processed'|'correction';
@@ -17,7 +17,7 @@ export function useInvoiceBook(){
  function skip(){if(!keys||!current||!canLeave())return;setSkipped(s=>s.includes(current)?s:[...s,current]);setDirty(false);setPosition(nextIndex(position,1));}
  function finish(ids:string[],outcome:Outcome='processed'){if(!keys)return;const done={...outcomes};for(const id of ids)done[id]=outcome;setOutcomes(done);setSkipped(s=>s.filter(k=>!ids.includes(k)));setDirty(false);if(current&&ids.includes(current))setPosition(nextIndex(position,1,done));}
  function exit(){if(canLeave()){setKeys(null);setDirty(false);}}
- function retry(){if(!keys)return;const remaining=keys.filter(k=>!outcomes[k]);setKeys(remaining);setPosition(0);setSkipped([]);setOutcomes({});setDirty(false);}
+ function retry(){if(!keys)return;const remaining=keys.filter(k=>!outcomes[k]);setKeys([...remaining,...keys.filter(k=>outcomes[k])]);setPosition(0);setSkipped([]);setDirty(false);}
  useEffect(()=>{if(!keys||!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[keys,dirty]);
  return {active:keys!==null,keys:keys||[],position,current,outcomes,skipped,dirty,setDirty,start,move,skip,finish,exit,retry,canPrevious:nextIndex(position,-1)>=0,remaining:(keys||[]).filter(k=>!outcomes[k]).length};
 }
@@ -32,20 +32,24 @@ export function InvoiceBookStart({count,onClick,label='Start factuurcontrole'}:{
 }
 export function InvoiceBookFrame({book,busy,pdfUrl,title,children}:{book:Book;busy:boolean;pdfUrl:string|null;title:string;children:ReactNode}){
  const [footer,setFooter]=useState<HTMLDivElement|null>(null);
+ const frame=useRef<HTMLElement|null>(null);
  const done=Object.values(book.outcomes),total=book.keys.length,finished=!book.current;
  const [zoom,setZoom]=useState(false);
  useEffect(()=>{setZoom(false);},[book.current]);
  useEffect(()=>{
   function key(e:KeyboardEvent){
    const el=e.target as HTMLElement|null;
-   if(busy||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||el?.closest('input,textarea,select,button,a,[contenteditable=true]')||document.querySelector('.invoiceDecisionOverlay,.invoicePdfOverlay'))return;
+   if(busy||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||document.querySelector('.invoiceDecisionOverlay,.invoicePdfOverlay'))return;
+   if(e.key==='Escape'){e.preventDefault();book.exit();return;}
+   if(e.key==='Tab'&&frame.current){const items=[...frame.current.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),iframe,summary,[tabindex="0"]')].filter(x=>x.getClientRects().length>0);if(items.length){if(e.shiftKey&&(document.activeElement===items[0]||document.activeElement===frame.current)){e.preventDefault();items[items.length-1].focus();}else if(!e.shiftKey&&document.activeElement===items[items.length-1]){e.preventDefault();items[0].focus();}}return;}
+   if(el?.closest('input,textarea,select,button,a,[contenteditable=true]'))return;
    if(e.key==='ArrowRight'){e.preventDefault();book.move(1);}
    if(e.key==='ArrowLeft'){e.preventDefault();book.move(-1);}
   }
   window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
  },[book,busy]);
- useEffect(()=>{const old=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=old;};},[]);
- return <section className="invoiceBook" role="dialog" aria-modal="true" aria-label="Factuurboek" onChangeCapture={e=>{if((e.target as HTMLElement).matches('input,select,textarea'))book.setDirty(true);}}>
+ useEffect(()=>{const old=document.body.style.overflow,previous=document.activeElement as HTMLElement|null;document.body.style.overflow='hidden';frame.current?.focus();return()=>{document.body.style.overflow=old;previous?.focus();};},[]);
+ return <section ref={frame} tabIndex={-1} className="invoiceBook" role="dialog" aria-modal="true" aria-label="Factuurboek" onChangeCapture={e=>{if((e.target as HTMLElement).matches('input,select,textarea'))book.setDirty(true);}}>
   <header className="invoiceBookHeader"><button type="button" className="button secondary" onClick={book.exit} disabled={busy}><ArrowLeft size={17}/> Overzicht</button>
    <div className="invoiceBookProgress"><strong>{finished?'Controleronde afgerond':'Factuur '+(book.position+1)+' van '+total}</strong><div className="invoiceBookProgressTrack"><span style={{width:Math.min(100,100*(finished?total:book.position+1)/Math.max(1,total))+'%'}}/></div></div>
    <div className="invoiceBookNavigation"><button type="button" className="button secondary invoiceIconButton" aria-label="Vorige factuur" title="Vorige factuur" disabled={busy||!book.canPrevious} onClick={()=>book.move(-1)}><ChevronLeft size={20}/></button><button type="button" className="button secondary invoiceIconButton" aria-label="Volgende factuur" title="Volgende factuur" disabled={busy||finished} onClick={()=>book.move(1)}><ChevronRight size={20}/></button></div>

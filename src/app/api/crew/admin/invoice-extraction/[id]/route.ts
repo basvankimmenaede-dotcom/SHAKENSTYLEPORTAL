@@ -1,4 +1,5 @@
 import {NextRequest,NextResponse} from 'next/server';
+import {createHash} from 'node:crypto';
 import {createClient} from '@/lib/supabase/server';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
@@ -19,10 +20,11 @@ async function authorization(req:NextRequest){
  if(!user)return false;
  const {data:profile}=await client.from('profiles').select('role').eq('id',user.id).maybeSingle();
  const permission=await getUserPermissionLevel(client,user.id,'billing');
- return profile?.role==='admin'||permissionAtLeast(permission,'manage');
+ return profile?.role==='admin'||permissionAtLeast(permission,'manage')?user.id:false;
 }
 export async function POST(request:NextRequest,{params}:{params:Promise<{id:string}>}){
- if(!await authorization(request))return NextResponse.json({error:'Geen toestemming.'},{status:403});
+ const actor=await authorization(request);
+ if(!actor)return NextResponse.json({error:'Geen toestemming.'},{status:403});
  const {id}=await params;
  if(!UUID.test(id))return NextResponse.json({error:'Ongeldige e-mail.'},{status:400});
  const body=await request.json().catch(()=>null);
@@ -127,8 +129,27 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   let history;
   try{history=await loadInvoiceHistory(admin,{crew_member_id:partyType==='crew'?memberId:null,supplier_id:partyType==='supplier'?supplierId:null,invoice_number:invoiceNumber,total_amount:amount,project_numbers:selectedNumbers});}
   catch{return NextResponse.json({error:'De controle op eerdere facturen is tijdelijk niet beschikbaar.'},{status:503});}
-  const duplicate=history.find(m=>m.sameNumber);
-  if(duplicate)return NextResponse.json({error:'Factuur '+duplicate.invoiceNumber+' is al geregistreerd voor deze afzender ('+duplicate.status+'). Bekijk de eerdere factuur. Een gecorrigeerde versie met hetzelfde nummer moet gecontroleerd worden vervangen.',existingInvoiceUrl:historyInvoiceUrl(duplicate)},{status:409});
+  const sameNumbers=history.filter(m=>m.sameNumber);
+  const duplicate=sameNumbers.find(m=>!m.canReplace)||sameNumbers[0];
+  const replacement=sameNumbers.length>0&&sameNumbers.every(m=>m.canReplace)&&body.replaceRejected===true;
+  if(duplicate&&!replacement)return NextResponse.json({error:'Factuur '+duplicate.invoiceNumber+' is al geregistreerd voor deze afzender ('+duplicate.status+'). '+(sameNumbers.every(m=>m.canReplace)?'Bevestig expliciet dat dit een gecorrigeerde PDF is.':'Bekijk de bestaande factuur; een actief of doorgestuurd nummer mag niet nogmaals worden geregistreerd.'),existingInvoiceUrl:historyInvoiceUrl(duplicate)},{status:409});
+  // Compare exact PDF bytes for matching historical invoices, including re-uploaded corrections.
+  const candidates=history.map(m=>m.id);
+  if(candidates.length){
+   const {data:currentFile,error:currentFileError}=await admin.storage.from('incoming-invoices').download(extraction.storage_path);
+   if(currentFileError||!currentFile)return NextResponse.json({error:'Originele PDF kon niet worden gecontroleerd.'},{status:503});
+   const hash=createHash('sha256').update(Buffer.from(await currentFile.arrayBuffer())).digest('hex');
+   for(let i=0;i<candidates.length;i+=50){
+    const {data:previous,error:previousError}=await admin.from('crew_invoices').select('id,document_path,status').in('id',candidates.slice(i,i+50));
+    if(previousError)return NextResponse.json({error:'Eerdere PDF-verwijzingen konden niet worden gecontroleerd.'},{status:503});
+    for(const row of previous||[]){
+     if(!row.document_path)continue;
+     const {data:oldFile,error:oldError}=await admin.storage.from('incoming-invoices').download(row.document_path);
+     if(oldError||!oldFile)return NextResponse.json({error:'Eerdere PDF kon niet worden gecontroleerd. Bekijk de historie voordat je koppelt.',existingInvoiceUrl:historyInvoiceUrl(row)},{status:503});
+     if(createHash('sha256').update(Buffer.from(await oldFile.arrayBuffer())).digest('hex')===hash)return NextResponse.json({error:'Dit PDF-bestand is exact hetzelfde als een eerder geregistreerde factuur. Bekijk de eerdere factuur; registreer een daadwerkelijk gewijzigde PDF voor een correctie.',existingInvoiceUrl:historyInvoiceUrl(row)},{status:409});
+    }
+   }
+  }
   const {data:invoice,error:insertError}=await admin.from('crew_invoices').insert({
    crew_member_id:partyType==='crew'?memberId:null,
    supplier_id:partyType==='supplier'?supplierId:null,
@@ -138,7 +159,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    project_numbers:selectedNumbers,project_lines:partyType==='crew'?chosenLines:[]
   }).select('id').single();
   if(insertError||!invoice){
-   if(insertError?.code==='23505')return NextResponse.json({error:'Dubbele factuur: dezelfde PDF of hetzelfde factuurnummer is al bij deze afzender geregistreerd.'},{status:409});
+   if(insertError?.code==='23505')return NextResponse.json({error:'Dubbele factuur: dezelfde PDF of een actief factuurnummer is al bij deze afzender geregistreerd.'},{status:409});
    console.error('Invoice link failed',insertError?.message||'unknown');
    return NextResponse.json({error:'Koppelen mislukt. Controleer de factuurgegevens en probeer opnieuw.'},{status:409});
   }
@@ -147,6 +168,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
     project_numbers:selectedNumbers,project_lines:partyType==='crew'?chosenLines:[]})
    .eq('id',extractionId).neq('status','linked');
   if(updateError)console.error('PDF linked but extraction update failed',updateError.message);
+  if(replacement){const {error:auditError}=await admin.from('invoice_approval_audit').insert({invoice_id:invoice.id,actor_id:actor,action:'project_review_updated',description:'Nieuwe versie van afgekeurde factuur '+invoiceNumber+' geregistreerd. Eerdere versies: '+sameNumbers.map(m=>m.id).join(', ')+'. Originele versies blijven in het archief.'});if(auditError)console.error('Correction history audit failed',auditError.message);}
   // Close multi-PDF email only after each attachment is linked or reviewed separately.
   await admin.from('invoice_inbox_messages').update({linked_invoice_id:invoice.id})
    .eq('id',id).is('linked_invoice_id',null);

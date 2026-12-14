@@ -24,11 +24,16 @@ function relevantProject(description:string,projects:string[]):string|null{
 export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:number|null=null):InvoiceLineAudit{
  const rows=(text||'').normalize('NFKC').split(/\r?\n/).map(x=>x.replace(/[\t ]+/g,' ').trim()).filter(Boolean).slice(0,1200);
  const items:AuditedLine[]=[];const warnings:string[]=[];
+ const explicitKor=/\b(?:vrijgesteld van btw|btw[- ]vrijgesteld|geen btw (?:in rekening|verschuldigd))\b/i.test(text)&&/\b(?:kleineondernemersregeling|KOR)\b/i.test(text);
  const distinct=[...new Set(projects.filter(n=>/^\d{4,8}$/.test(n)))];
  const totalStart=/^(?:subtotaal|totaal(?:bedrag)?\s*(?:excl|incl)|totaal\s*te\s*betalen|totaal\s*btw|btw\s*(?:hoog|laag)|\d{1,2}%\s*btw|total\s*(?:due|incl|excl))/i;
  for(let i=0;i<rows.length;i++){
   const row=rows[i];if(totalStart.test(row))continue;
   const future=rows.slice(i+1,i+7);
+  // Date, start/end time, duration and two amounts on one row.
+  const dated=row.match(/^(\d{2}[-/.]\d{2}[-/.]\d{4})\s+([0-2]?\d):([0-5]\d)\s*[-–—]\s*([0-2]?\d):([0-5]\d)\s+(\d{1,2}:[0-5]\d)\s+€\s*(\d[\d.,]*)\s+€\s*(\d[\d.,]*)$/);
+  if(dated){const q=hours(dated[6]),rate=eur(dated[7]),net=eur(dated[8]);if(q!==null&&rate!==null&&net!==null){const elapsed=((Number(dated[4])*60+Number(dated[5])-Number(dated[2])*60-Number(dated[3])+1440)%1440)/60;const valid=q<=elapsed+0.02&&Math.abs(round(q*rate)-net)<=0.02;items.push({kind:'hours',description:'Gewerkte uren · '+dated[1],quantity:q,unitPrice:rate,net,vatRate:explicitKor?0:null,projectNumber:relevantProject(row,distinct),verified:valid,source:row});}continue;}
+  if(explicitKor&&/^parkeerkosten\s+€\s*\d[\d.,]*$/i.test(row)){const amount=prices(row)[0];if(amount!==undefined)items.push({kind:'parking',description:'Parkeerkosten',quantity:1,unitPrice:amount,net:amount,vatRate:0,projectNumber:relevantProject(row,distinct),verified:true,source:row});continue;}
   const worked=row.match(/^(\d{1,3}:[0-5]\d)\s+(?:gewerkte\s*uren|worked\s*hours?)\b/i);
   if(worked){
    const quantity=hours(worked[1]);
@@ -138,6 +143,7 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
   }
  }
  const sum=items.length?round(items.reduce((total,row)=>total+row.net,0)):null;
+ if(explicitKor&&vat===null&&!vatRows.length&&items.length&&items.every(x=>x.verified&&(x.vatRate===null||x.vatRate===0))&&gross!==null&&sum!==null&&Math.abs(sum-gross)<=0.02){vat=0;if(net===null)net=gross;}
  const netVerified=net!==null&&sum!==null&&Math.abs(net-sum)<=0.02;
  if(!netVerified&&items.length)warnings.push('Som van factuurregels wijkt af van het subtotaal, of het subtotaal ontbreekt.');
  const grossVerified=net!==null&&vat!==null&&gross!==null&&Math.abs(round(net+vat)-gross)<=0.02;
