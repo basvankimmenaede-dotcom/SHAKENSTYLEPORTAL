@@ -132,41 +132,56 @@ export function compareInvoiceToShiftReports(input:{
  return {status,projects:checks};
 }
 
-/** Only submitted shift-report hours determine whether a crew invoice can be approved.
- * This check does not read outgoing customer billings or their charge rates.
- */
-export function crewInvoiceHoursBlockReason(check:InvoiceCheck):string|null{
- if(!check.projects.length)return 'Koppel het project en vul de factuururen in voor de shiftrapportcontrole.';
+
+/** Missing evidence is a warning, not proof of an incorrect invoice. Confirm actual discrepancies explicitly. */
+export type InvoiceApprovalReview={warnings:string[];differences:string[]};
+export function crewInvoiceApprovalReview(check:InvoiceCheck):InvoiceApprovalReview{
+ const warnings:string[]=[],differences:string[]=[];
+ if(!check.projects.length)warnings.push('Koppel het project en vul de factuururen in voor de shiftrapportcontrole.');
  for(const p of check.projects){
+  const n='#'+p.projectNumber;
+  const complete=p.projectId!==null&&p.plannedShifts>0&&p.submittedShifts>=p.plannedShifts;
   if(p.projectId===null||p.status==='unknown_project')
-   return 'Project #'+p.projectNumber+' is niet gekoppeld aan Rentman.';
-  if(p.status==='missing_assignment'||p.plannedShifts===0)
-   return 'Er zijn geen gekoppelde diensten voor project #'+p.projectNumber+'.';
-  if(p.submittedShifts===0||p.submittedShifts<p.plannedShifts)
-   return 'Er ontbreken nog ingediende shiftrapporten voor project #'+p.projectNumber+'.';
-  if(p.invoicedHours===null||p.differenceHours===null)
-   return p.previousInvoiceClaims?.length?
-    'De uren van een eerdere factuur op project #'+p.projectNumber+' zijn onbekend. Controleer alle facturen voordat je goedkeurt.':
-    'Vul de factuururen voor project #'+p.projectNumber+' in voordat je de factuur goedkeurt.';
-  if(Math.abs(p.differenceHours)>0.05)
-   return p.previousInvoiceClaims?.length?
-    'De gezamenlijke factuururen voor #'+p.projectNumber+' wijken af van het shiftrapport ('+
-     p.totalSubmittedHours+' uur inclusief eerdere facturen tegenover '+p.reportedHours+' uur). Controleer mogelijke dubbeltelling.':
-    'De factuururen voor #'+p.projectNumber+' wijken af van het shiftrapport ('+
-     p.invoicedHours+' uur tegenover '+p.reportedHours+' uur). Vraag een correctie aan.';
-  if(p.cumulativeOverbilledHours!==null&&p.cumulativeOverbilledHours!==undefined
-     &&p.cumulativeOverbilledHours>0.05)
-   return 'Op project #'+p.projectNumber+' is door deze bartender al eerder gefactureerd. Samen '+
-    p.totalSubmittedHours+' uur tegenover '+p.reportedHours+' uur in shiftrapporten; mogelijke dubbeltelling.';
+   warnings.push('Project '+n+' is niet gekoppeld aan Rentman.');
+  else if(p.plannedShifts===0||p.status==='missing_assignment')
+   warnings.push('Er zijn geen gekoppelde diensten voor project '+n+'.');
+  else if(!complete)
+   warnings.push('Er ontbreken nog ingediende shiftrapporten voor project '+n+'.');
+  if(p.invoicedHours===null)
+   warnings.push('Vul de factuururen voor project '+n+' in voor een automatische urencontrole.');
+  else if(complete&&p.differenceHours===null)
+   warnings.push(p.previousInvoiceClaims?.length?'De uren van een eerdere factuur op project '+n+' zijn onbekend. Controleer alle facturen.':'Factuururen voor project '+n+' konden niet worden vergeleken.');
+  if(complete&&p.differenceHours!==null&&Math.abs(p.differenceHours)>0.05)
+   differences.push(p.previousInvoiceClaims?.length?
+    'De gezamenlijke factuururen voor '+n+' wijken af van het shiftrapport ('+p.totalSubmittedHours+' uur inclusief eerdere facturen tegenover '+p.reportedHours+' uur). Controleer mogelijke dubbeltelling.':
+    'De factuururen voor '+n+' wijken af van het shiftrapport ('+p.invoicedHours+' uur tegenover '+p.reportedHours+' uur).');
+  else if(complete&&(p.cumulativeOverbilledHours??0)>0.05)
+   differences.push('Mogelijke dubbeltelling op '+n+': '+p.totalSubmittedHours+' uur gezamenlijk gefactureerd tegenover '+p.reportedHours+' uur gemeld.');
+  else if(p.previousInvoiceClaims?.length&&(!complete||p.differenceHours===null))
+   warnings.push('Eerder gefactureerd op '+n+'; controleer mogelijke dubbeltelling handmatig.');
+  if(complete&&p.travelDifferenceHours!==null&&Math.abs(p.travelDifferenceHours)>0.05)
+   differences.push('Reisuren wijken af op '+n+': '+p.invoicedTravelHours+' uur gefactureerd tegenover '+p.reportedTravelHours+' uur gemeld.');
+  if(complete&&p.expensesDifference!==null&&Math.abs(p.expensesDifference)>0.01)
+   differences.push('Onkosten wijken af op '+n+': € '+p.invoicedExpenses+' gefactureerd tegenover € '+p.reportedExpenses+' gemeld.');
   if(p.rateStatus==='not_registered')
-   return 'Geen afgesproken uurtarief gevonden voor project #'+p.projectNumber+'. Vul dit in bij Crewadministratie.';
-  if(p.rateStatus==='variable')
-   return 'Er zijn verschillende tarieven geldig binnen project #'+p.projectNumber+'. Controleer deze factuur handmatig.';
-  if(p.rateStatus==='missing_invoice_rate')
-   return 'Uurtarief op de PDF van project #'+p.projectNumber+' is niet bevestigd. Vul het factuurtarief in via Gegevens aanpassen.';
-  if(p.rateStatus==='difference')
-   return 'Afwijkend uurtarief bij project #'+p.projectNumber+': gefactureerd € '+
-    p.invoicedHourlyRate+' /uur, afgesproken € '+p.agreedHourlyRate+' /uur. Vraag een correctie aan.';
+   warnings.push('Geen afgesproken uurtarief gevonden voor project '+n+'.');
+  else if(p.rateStatus==='variable')
+   warnings.push('Meerdere geldige uurtarieven voor project '+n+'; controleer handmatig.');
+  else if(p.rateStatus==='missing_invoice_rate')
+   warnings.push('Uurtarief op de PDF van project '+n+' is niet bevestigd.');
+  else if(p.rateStatus==='difference')
+   differences.push('Afwijkend uurtarief bij project '+n+': gefactureerd € '+p.invoicedHourlyRate+' /uur, afgesproken € '+p.agreedHourlyRate+' /uur.');
  }
- return null;
+ return {warnings,differences};
+}
+/** A stale or incomplete acknowledgement cannot confirm a changed discrepancy. */
+export function invoiceDifferencesConfirmed(review:InvoiceApprovalReview,confirmed:unknown):boolean{
+ if(!review.differences.length)return true;
+ return Array.isArray(confirmed)&&confirmed.length===review.differences.length&&confirmed.every(x=>typeof x==='string')
+  &&JSON.stringify([...confirmed].sort())===JSON.stringify([...review.differences].sort());
+}
+/** Diagnostic compatibility for earlier callers; never use as a hard approval block. */
+export function crewInvoiceHoursBlockReason(check:InvoiceCheck):string|null{
+ const review=crewInvoiceApprovalReview(check);
+ return review.differences[0]||review.warnings[0]||null;
 }

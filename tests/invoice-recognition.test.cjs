@@ -328,7 +328,7 @@ test('Rentman e-mail is a contact field, not automatic portal permission',()=>{
 });
 
 
-const {crewInvoiceHoursBlockReason}=loadTypeScriptModule('src/lib/invoice-shift-comparison.ts');
+const {crewInvoiceHoursBlockReason,crewInvoiceApprovalReview,invoiceDifferencesConfirmed}=loadTypeScriptModule('src/lib/invoice-shift-comparison.ts');
 function sampleShiftCheck(o={}) {return Object.assign({
  projectNumber:'11059',projectId:123,projectName:'Example',status:'match',
  plannedShifts:1,submittedShifts:1,plannedHours:6,reportedHours:6,
@@ -343,7 +343,7 @@ test('Crew invoice: more or less claimed work hours need correction',()=>{
  assert.match(crewInvoiceHoursBlockReason({status:'difference',projects:[sampleShiftCheck({invoicedHours:6.5,differenceHours:0.5})]}),/wijken af/);
  assert.match(crewInvoiceHoursBlockReason({status:'difference',projects:[sampleShiftCheck({invoicedHours:5.5,differenceHours:-0.5})]}),/wijken af/);
 });
-test('Crew invoice: missing report and missing invoice hours block approval',()=>{
+test('Crew invoice: missing report and missing invoice hours are reported',()=>{
  assert.match(crewInvoiceHoursBlockReason({status:'missing_report',projects:[sampleShiftCheck({submittedShifts:0})]}),/ontbreken/);
  assert.match(crewInvoiceHoursBlockReason({status:'unverified',projects:[sampleShiftCheck({invoicedHours:null,differenceHours:null})]}),/Vul de factuururen/);
  assert.match(crewInvoiceHoursBlockReason({status:'unverified',projects:[]}),/Koppel het project/);
@@ -617,7 +617,7 @@ test('An agreed rate matches the invoice and permits approval when hours match',
  assert.equal(result.projects[0].rateStatus,'match');
  assert.equal(crewInvoiceHoursBlockReason(result),null);
 });
-test('An invoice with a higher hourly rate is blocked even when worked hours match',()=>{
+test('An invoice with a higher hourly rate reports a difference even when worked hours match',()=>{
  const result=crewRateCheck({invoiceRate:40});
  assert.equal(result.projects[0].rateStatus,'difference');
  assert.equal(result.projects[0].hourlyRateDifference,5);
@@ -978,4 +978,41 @@ test('Invoice processor does not depend on paid AI and upgrades unreviewed PDFs 
  assert.match(source,/recognition_version/);
  assert.match(source,/!e.reviewed_at/);
  assert.match(source,/existing\?\.status==='linked'/);
+});
+
+test('Missing assignments and missing reports warn without blocking ordinary approval',()=>{
+ for(const project of [sampleShiftCheck({status:'missing_assignment',plannedShifts:0,submittedShifts:0,differenceHours:null}),sampleShiftCheck({status:'missing_report',submittedShifts:0,differenceHours:null})]){
+  const review=crewInvoiceApprovalReview({status:'difference',projects:[project]});
+  assert.ok(review.warnings.length);assert.equal(review.differences.length,0);
+  assert.equal(invoiceDifferencesConfirmed(review,undefined),true);
+ }
+});
+test('Unregistered rates are warnings; actual rate differences require exact acknowledgement',()=>{
+ const missing=crewInvoiceApprovalReview(crewRateCheck({rates:[]}));
+ assert.equal(missing.differences.length,0);assert.ok(missing.warnings.length);
+ const different=crewInvoiceApprovalReview(crewRateCheck({invoiceRate:40}));
+ assert.equal(different.differences.length,1);
+ assert.equal(invoiceDifferencesConfirmed(different,undefined),false);
+ assert.equal(invoiceDifferencesConfirmed(different,true),false);
+ assert.equal(invoiceDifferencesConfirmed(different,['old discrepancy']),false);
+ assert.equal(invoiceDifferencesConfirmed(different,different.differences),true);
+});
+test('Actual discrepancies from multiple projects are not hidden by missing evidence',()=>{
+ const result=crewInvoiceApprovalReview({status:'difference',projects:[
+  sampleShiftCheck({status:'missing_assignment',plannedShifts:0,submittedShifts:0,differenceHours:null}),
+  sampleShiftCheck({projectNumber:'11060',invoicedHours:7,differenceHours:1,rateStatus:'difference',invoicedHourlyRate:40,agreedHourlyRate:30}),
+  sampleShiftCheck({projectNumber:'11061',invoicedExpenses:20,reportedExpenses:10,expensesDifference:10})
+ ]});
+ assert.equal(result.warnings.length,1);assert.equal(result.differences.length,3);
+ assert.equal(invoiceDifferencesConfirmed(result,result.differences.slice(1)),false);
+ assert.equal(invoiceDifferencesConfirmed(result,[...result.differences].reverse()),true);
+});
+test('Approval button remains enabled and server rechecks discrepancies on both approvals',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/approve/route.ts'),'utf8');
+ assert.doesNotMatch(ui,/Boolean\(shiftHoursBlock\)/);
+ assert.match(ui,/Afwijkingen bevestigen & goedkeuren/);
+ assert.match(api,/invoiceDifferencesConfirmed\(approvalReview,body\?\.confirmedDifferences\)/);
+ assert.match(api,/first_approved[^\n]+reviewAudit/);assert.match(api,/second_approved[^\n]+reviewAudit/);
+ assert.match(api,/invoice\.approved_first_by===user\.id/);assert.match(api,/\.is\('approved_second_by',null\)/);
 });

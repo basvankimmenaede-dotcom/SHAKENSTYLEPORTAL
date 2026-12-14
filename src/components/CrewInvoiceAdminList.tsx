@@ -5,7 +5,7 @@ import {useRouter} from 'next/navigation';
 import {CheckCircle2,Clock3,MailCheck,AlertTriangle,ChevronDown} from 'lucide-react';
 import InvoiceShiftComparison from '@/components/InvoiceShiftComparison';
 import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
-import {crewInvoiceHoursBlockReason} from '@/lib/invoice-shift-comparison';
+import {crewInvoiceApprovalReview} from '@/lib/invoice-shift-comparison';
 import {canDeclineInvoice} from '@/lib/invoice-decision';
 import {INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory} from '@/lib/invoice-suppliers';
 
@@ -23,6 +23,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
 }){
  const [expanded,setExpanded]=useState<string|null>(highlightedInvoiceId&&invoices.some(i=>i.id===highlightedInvoiceId)?highlightedInvoiceId:null);
  const [selected,setSelected]=useState<string|null>(null);
+ const [approvalConfirm,setApprovalConfirm]=useState<{id:string;differences:string[];warnings:string[]}|null>(null);
  const [decision,setDecision]=useState<'reject'|'correct'>('correct');
  const [reason,setReason]=useState('');
  const [error,setError]=useState('');
@@ -55,7 +56,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  const router=useRouter();
  const toggleInvoice=(id:string)=>{
   setExpanded(current=>current===id?null:id);
-  setSelected(null);setEditId(null);setReason('');
+  setSelected(null);setEditId(null);setReason('');setApprovalConfirm(null);
  };
  const labels:Record<string,string>={
   received:'Ontvangen',in_review:'In behandeling',correction_sending:'Correctiemail controleren',
@@ -71,8 +72,12 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     body:JSON.stringify(payload)});
    const contentType=response.headers.get('content-type')||'';
    const result=contentType.includes('application/json')?await response.json():{error:'Er is een serverfout opgetreden. Vernieuw het overzicht.'};
+   if(!response.ok&&url.endsWith('/approve')&&response.status===409&&Array.isArray(result.confirmationRequired)&&result.confirmationRequired.length){
+    setApprovalConfirm({id,differences:result.confirmationRequired,warnings:Array.isArray(result.warnings)?result.warnings:[]});
+    return;
+   }
    if(!response.ok)throw Error(result.error||'Verzenden mislukt.');
-   setSelected(null);setReason('');setDecision('correct');
+   setApprovalConfirm(null);setSelected(null);setReason('');setDecision('correct');
    if(!url.endsWith('/project-review'))setExpanded(null);
    setNotice(result.message||'Verwerkt.');
    if(url.endsWith('/reject')||url.endsWith('/request-correction')){
@@ -96,15 +101,14 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const approved=inv.status==='approved'&&Boolean(inv.forwarded_at);
    const supplierInvoice=Boolean(inv.supplier_id);
    const review=comparisons[inv.id]||{status:'unverified' as const,projects:[]};
-   const shiftHoursBlock=supplierInvoice?null:crewInvoiceHoursBlockReason(review);
+   const approvalReview=supplierInvoice?{warnings:[],differences:[]}:crewInvoiceApprovalReview(review);
+   const hasDifferences=approvalReview.differences.length>0;
+   const hasWarnings=approvalReview.warnings.length>0;
    const canEdit=canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
-   const rateNeedsAttention=review.projects.some(p=>p.rateStatus&&p.rateStatus!=='match'&&p.rateStatus!=='not_checked');
    const priorInvoiceExists=review.projects.some(p=>Boolean(p.previousInvoiceClaims?.length));
-   const needsAttention=!supplierInvoice&&(['difference','missing_report'].includes(review.status)||rateNeedsAttention||priorInvoiceExists);
-   const comparisonLabel=supplierInvoice?'Leverancier':review.status==='difference'?'Afwijking':
-    review.status==='missing_report'?'Rapport ontbreekt':priorInvoiceExists?'Eerder gefactureerd':
-    rateNeedsAttention?'Tarief controleren':
-    review.status==='match'?'Uren & tarief kloppen':'Controle nodig';
+   const comparisonLabel=supplierInvoice?'Leverancier':hasDifferences?'Afwijking':
+    hasWarnings?'Controle nodig':priorInvoiceExists?'Eerder gefactureerd':
+    'Uren & tarief kloppen';
    const expandedNow=expanded===inv.id;
    return <section key={inv.id} id={'invoice-'+inv.id}
         className={'card invoiceApprovalCard invoiceApprovalCompact '+(highlightedInvoiceId===inv.id?'invoiceFocused':'')}>
@@ -115,9 +119,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      </span>
      <span className="invoiceCompactAmount">{inv.total_amount===null?'Bedrag onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</span>
      <span className="invoiceCompactFlags">
-      <span className={'invoiceCompactComparison '+(
-     review.status==='difference'||review.projects.some(p=>p.rateStatus==='difference'||(p.cumulativeOverbilledHours||0)>0.05)
-      ?'danger':needsAttention?'attention':review.status==='match'?'match':'')}>{comparisonLabel}</span>
+      <span className={'invoiceCompactComparison '+(supplierInvoice?'':hasDifferences?'danger':hasWarnings||priorInvoiceExists?'attention':'match')}>{comparisonLabel}</span>
       <span className="invoiceCompactProgress">{second?'2/2 akkoord':first?'1/2 akkoord':'0/2 akkoord'}</span>
       {(forwarding||inv.status==='correction_sending'||inv.status==='correction_needed')&&
        <span className="invoiceCompactState">{forwarding?'Verzending controleren':labels[inv.status]}</span>}
@@ -164,6 +166,11 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     </div>
     {forwarding&&<div className="invoiceApprovalWarning"><AlertTriangle size={17}/><span>{inv.forward_error||'Beide akkoorden zijn vastgelegd, maar doorsturen is nog niet bevestigd. Controleer de boekhoudmailbox.'}</span></div>}
     {approved&&<p className="invoiceApprovalForward"><MailCheck size={16}/> PDF doorgestuurd naar {inv.forward_to}.</p>}
+    {allowed&&(hasWarnings||hasDifferences)&&<div className={hasDifferences?'invoiceProcessMessage error':'invoiceApprovalWarning'} role="note">
+      <AlertTriangle size={16}/><div><strong>{hasDifferences?'Afwijking — extra bevestiging vereist':'Controle niet volledig — goedkeuren blijft mogelijk'}</strong>
+       <ul style={{margin:'4px 0 0',paddingLeft:18}}>{[...approvalReview.differences,...approvalReview.warnings].map((message,i)=><li key={i}>{message}</li>)}</ul>
+      </div>
+    </div>}
     <div className="invoiceApprovalActions">
      {inv.extraction_id&&<button className="button secondary" type="button" onClick={()=>setPreview({id:inv.extraction_id!,number:inv.invoice_number})}>PDF bekijken</button>}
      {canEdit&&editId!==inv.id&&<button className="button secondary" type="button" onClick={()=>startEdit(inv)}>Gegevens aanpassen</button>}
@@ -171,9 +178,11 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       href={inv.billing_item_id?'/planning/billing':'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)}>
       {inv.billing_item_id?'Gekoppeld aan facturatie':'Koppelen aan handmatige factuur'}
      </Link>}
-     {allowed&&shiftHoursBlock&&<span className="invoiceApprovalInlineReason" title={shiftHoursBlock}><AlertTriangle size={14}/><span>{shiftHoursBlock}</span></span>}
-     {allowed&&<button className="button orange" type="button" disabled={Boolean(saving)||Boolean(shiftHoursBlock)}
-      onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve')}>
+     {allowed&&<button className="button orange" type="button" disabled={Boolean(saving)}
+      onClick={()=>{
+       if(hasDifferences){setError('');setApprovalConfirm({id:inv.id,differences:approvalReview.differences,warnings:approvalReview.warnings});}
+       else void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve');
+      }}>
       {saving===inv.id?'Verwerken…':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
      </button>}
      {canManage&&['received','in_review'].includes(inv.status)&&!canDecline&&
@@ -192,6 +201,20 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
        </>}
       </div>}
     </div>
+    {allowed&&approvalConfirm?.id===inv.id&&<div className="invoiceDecisionOverlay" role="dialog" aria-modal="true" aria-label={'Afwijkingen bevestigen: '+inv.invoice_number}>
+     <div className="invoiceApprovalCorrection">
+      {error&&<p className="invoiceProcessMessage error" role="alert">{error}</p>}
+      <strong>Goedkeuren ondanks afwijkingen</strong>
+      <p>Factuur {inv.invoice_number} · {inv.name}</p>
+      <ul className="invoiceProcessMessage error" style={{paddingLeft:24}}>{approvalConfirm.differences.map((message,i)=><li key={i}>{message}</li>)}</ul>
+      {approvalConfirm.warnings.length>0&&<div className="invoiceApprovalWarning"><div><strong>Daarnaast niet volledig controleerbaar:</strong><ul style={{paddingLeft:18}}>{approvalConfirm.warnings.map((message,i)=><li key={i}>{message}</li>)}</ul></div></div>}
+      <p>Bevestig alleen als je de afwijkingen zelf hebt gecontroleerd. De bevestiging wordt vastgelegd bij jouw akkoord. {first?'Dit is het tweede akkoord; de PDF wordt doorgestuurd.':'Een tweede goedkeurder blijft verplicht.'}</p>
+      <div className="invoiceDecisionButtons">
+       <button className="button secondary" type="button" disabled={Boolean(saving)} onClick={()=>{setApprovalConfirm(null);setError('')}}>Annuleren</button>
+       <button className="button orange" type="button" disabled={Boolean(saving)} onClick={()=>void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve',{confirmedDifferences:approvalConfirm.differences})}>{saving===inv.id?'Verwerken…':'Afwijkingen bevestigen & goedkeuren'}</button>
+      </div>
+     </div>
+    </div>}
     {canDecline&&selected===inv.id&&<div className="invoiceDecisionOverlay" role="dialog" aria-modal="true" aria-label={'Afkeuren of corrigeren: '+inv.invoice_number}>
      <div className="invoiceApprovalCorrection">
      {error&&<p className="invoiceProcessMessage error" role="alert">{error}</p>}

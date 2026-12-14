@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import type {InvoiceCheck,ProjectCheck} from '@/lib/invoice-shift-comparison';
+import {crewInvoiceApprovalReview,type InvoiceCheck,type ProjectCheck} from '@/lib/invoice-shift-comparison';
 
 export const checkLabels={
  match:'Uren & kosten komen overeen',
@@ -23,15 +23,19 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
   <strong>Shiftrapportcontrole niet mogelijk</strong>
   <span>Er is nog geen bevestigd projectnummer gekoppeld.</span>
  </div>;
+ const approval=crewInvoiceApprovalReview(comparison);
+ const status=approval.differences.length?'difference':approval.warnings.length?'missing_report':'match';
  return <div className="invoiceComparison invoiceComparisonCompact">
   <div className="invoiceComparisonTitle">
    <strong>Vergelijking met shiftrapporten</strong>
-   <span className={'invoiceCompareTag '+comparison.status}>{checkLabels[comparison.status]}</span>
+   <span className={'invoiceCompareTag '+status}>{status==='missing_report'?'Niet volledig controleerbaar':status==='match'?'Geen afwijking gevonden':checkLabels[status]}</span>
   </div>
   {comparison.projects.map(item=>{
    const complete=item.projectId!==null&&item.plannedShifts>0&&item.submittedShifts===item.plannedShifts;
    const difference=complete?item.differenceHours:null;
    const extra= item.invoicedTravelHours!==null||item.invoicedExpenses!==null||Boolean(item.note);
+   const issues=crewInvoiceApprovalReview({status:comparison.status,projects:[item]});
+   const visualStatus=issues.differences.length?'difference':issues.warnings.length?'missing_report':'match';
    return <div className="invoiceCompareCompactRow" key={item.projectNumber}>
     <div className="invoiceCompareCompactGrid">
      <div className="invoiceCompareCompactProject">
@@ -44,7 +48,7 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
       <strong className={difference!==null&&Math.abs(difference)>0.05?'difference':''}>{difference===null?'—':(difference>0?'+':'')+hours(difference)}</strong>
      </div>
      <div className="invoiceCompareCompactStatus">
-      {comparison.projects.length>1&&<span className={'invoiceCompareTag '+item.status}>{projectStatus(item)}</span>}
+      {comparison.projects.length>1&&<span className={'invoiceCompareTag '+visualStatus}>{issues.differences.length?'Afwijking':issues.warnings.length?projectStatus(item):'Geen afwijking'}</span>}
       {extra&&<details className="invoiceCompareCompactDetails">
        <summary>Details</summary>
        <div className="invoiceCompareCompactExtra">
