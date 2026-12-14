@@ -1120,7 +1120,8 @@ test('Personal Rentman planning is informational in both invoice stages and rest
  assert.match(inbox,/<InvoiceRentmanPlanning memberId=\{memberId\}/);
  assert.match(approval,/<InvoiceRentmanPlanning memberId=\{inv\.crew_member_id\}/);
  assert.match(api,/permissionAtLeast\(permission,'view'\)/);
- assert.match(api,/next\.origin!==origin/);
+ const server=fs.readFileSync(path.join(__dirname,'../src/lib/invoice-rentman-planning-server.ts'),'utf8');
+ assert.match(server,/next\.origin!==origin/);
  assert.match(panel,/Geen bewijs van gewerkte uren/);
 });
 
@@ -1188,4 +1189,32 @@ test('Unnumbered project suggestion requires a uniquely matching location and ac
  assert.equal(uniqueLocationProject('Event Rotterdam',projects).number,'1');
  assert.equal(uniqueLocationProject('Catering 7 uur',projects),null);
  assert.equal(uniqueLocationProject('Event Rotterdam', [...projects,{number:'3',name:'Other Rotterdam',location:''}]),null);
+});
+
+test('A complete live Rentman result distinguishes planned, unplanned, and unavailable',()=>{
+ const {invoicePlanningEvidence,rentmanPlanningApprovalReview}=loadTypeScriptModule('src/lib/invoice-rentman-planning.ts');
+ const planned={number:'11076',name:'Example',status:'ok',shifts:[{id:7,startsAt:'2026-01-01T18:30:00+01:00',endsAt:'2026-01-02T01:30:00+01:00',minutes:420}]};
+ const unplanned={number:'11077',status:'ok',shifts:[]};
+ const unavailable={number:'11078',status:'unavailable',shifts:[]};
+ assert.equal(invoicePlanningEvidence(planned),'planned');assert.equal(invoicePlanningEvidence(unplanned),'not_planned');
+ assert.equal(invoicePlanningEvidence(unavailable),'unverified');
+ assert.equal(invoicePlanningEvidence({...planned,shifts:[{id:8,startsAt:null,endsAt:null,minutes:null}]}),'unverified');
+ const result=rentmanPlanningApprovalReview(['11076','11077','11078'],[planned,unplanned,unavailable]);
+ assert.equal(result.confirmed.length,1);assert.equal(result.differences.length,2);
+ assert.match(result.differences[0],/niet ingepland/);assert.match(result.differences[1],/niet worden bevestigd/);
+ assert.equal(invoiceDifferencesConfirmed({warnings:[],differences:result.differences},undefined),false);
+ assert.equal(invoiceDifferencesConfirmed({warnings:[],differences:result.differences},result.differences),true);
+ assert.equal(rentmanPlanningApprovalReview([],[]).differences.length,1);
+});
+test('Both approval steps recheck stored crew and project identifiers live before approval writes',()=>{
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/approve/route.ts'),'utf8');
+ const panel=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceRentmanPlanning.tsx'),'utf8');
+ const server=fs.readFileSync(path.join(__dirname,'../src/lib/invoice-rentman-planning-server.ts'),'utf8');
+ assert.match(api,/await loadLiveInvoicePlanning\(admin,invoice\.crew_member_id,numbers\)/);
+ assert.ok(api.indexOf('approvalReview.differences.push(...planning.differences)')<api.indexOf('invoiceDifferencesConfirmed(approvalReview'));
+ assert.match(api,/Persoonlijke planning bevestigd in Rentman/);
+ assert.match(api,/\.eq\('updated_at',invoice\.updated_at\)/);
+ assert.match(server,/next_page_url/);assert.match(server,/rentmanCrewRefId\(row.crewmember\)/);
+ assert.match(panel,/Bartender ingepland/);assert.match(panel,/Bartender niet ingepland/);assert.match(panel,/Planning niet bevestigd/);
+ assert.match(panel,/Boolean\(report\?\.submittedShifts\)/);
 });

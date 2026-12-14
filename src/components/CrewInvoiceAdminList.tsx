@@ -204,8 +204,8 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      </Link>}</InvoiceBookOtherActions>
      <InvoiceBookActions bookMode={book.active}>{allowed&&<button className="button orange" type="button" disabled={Boolean(saving)||editId===inv.id}
       onClick={()=>{
-       if(hasDifferences){setError('');setApprovalConfirm({id:inv.id,differences:approvalReview.differences,warnings:approvalReview.warnings});}
-       else void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve');
+       // The server returns the current combined planning and report deviations in one confirmation.
+       void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve');
       }}>
       {saving===inv.id?'Verwerken…':first?'Akkoord & doorsturen':book.active?'Goedkeuren & volgende':'Factuur goedkeuren (1/2)'}
      </button>}</InvoiceBookActions>

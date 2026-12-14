@@ -9,6 +9,8 @@ import {APPROVAL_STATE_FIELDS,hasOwnApproval} from '@/lib/invoice-approval-state
 import {loadInvoiceHistory} from '@/lib/invoice-history-server';
 import {historyWarning} from '@/lib/invoice-history';
 import {loadCrewInvoiceComparisons} from '@/lib/invoice-comparison-loader';
+import {loadLiveInvoicePlanning} from '@/lib/invoice-rentman-planning-server';
+import {rentmanPlanningApprovalReview} from '@/lib/invoice-rentman-planning';
 import {crewInvoiceApprovalReview,invoiceDifferencesConfirmed,type InvoiceApprovalReview} from '@/lib/invoice-shift-comparison';
 
 export const runtime='nodejs';
@@ -68,6 +70,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  if(invoice.approved_second_by||invoice.forward_attempted_at)
   return NextResponse.json({error:'Tweede akkoord of verzending is al in behandeling. Controleer de verzendstatus.'},{status:409});
  let approvalReview:InvoiceApprovalReview={warnings:[],differences:[]};
+ let planningConfirmed:string[]=[];
  // Missing evidence is a warning; actual discrepancies require current, explicit confirmation.
  if(invoice.crew_member_id&&!invoice.supplier_id){
   try{
@@ -77,6 +80,11 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
     project_lines:invoice.project_lines
    }]);
    approvalReview=crewInvoiceApprovalReview(checked[invoice.id]||{status:'unverified',projects:[]});
+   // Recheck the actual stored crew and every stored project immediately before either approval.
+   const numbers=Array.isArray(invoice.project_numbers)?invoice.project_numbers.map(String):[];
+   const planning=rentmanPlanningApprovalReview(numbers,await loadLiveInvoicePlanning(admin,invoice.crew_member_id,numbers));
+   planningConfirmed=planning.confirmed;
+   approvalReview.differences.push(...planning.differences);
    const history=await loadInvoiceHistory(admin,{id:invoice.id,crew_member_id:invoice.crew_member_id,invoice_number:invoice.invoice_number,total_amount:invoice.total_amount,project_numbers:invoice.project_numbers});
    approvalReview.warnings.push(...history.map(m=>'Factuur '+m.invoiceNumber+' ('+m.status+'): '+historyWarning(m)));
    const body=await request.json().catch(()=>({}));
@@ -90,7 +98,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   try{const history=await loadInvoiceHistory(admin,{id:invoice.id,supplier_id:invoice.supplier_id,invoice_number:invoice.invoice_number,total_amount:invoice.total_amount,project_numbers:invoice.project_numbers});approvalReview.warnings.push(...history.map(m=>'Factuur '+m.invoiceNumber+' ('+m.status+'): '+historyWarning(m)));}
   catch{return NextResponse.json({error:'Factuurhistorie tijdelijk niet beschikbaar.'},{status:503});}
  }
- const reviewAudit=(approvalReview.warnings.length?' Waarschuwingen: '+approvalReview.warnings.join(' | '):'')+(approvalReview.differences.length?' Afwijkingen expliciet bevestigd: '+approvalReview.differences.join(' | '):'');
+ const reviewAudit=(planningConfirmed.length?' Persoonlijke planning bevestigd in Rentman: '+planningConfirmed.join(' | ')+'.':'')+(approvalReview.warnings.length?' Waarschuwingen: '+approvalReview.warnings.join(' | '):'')+(approvalReview.differences.length?' Afwijkingen expliciet bevestigd: '+approvalReview.differences.join(' | '):'');
  const now=new Date().toISOString();
  if(!invoice.approved_first_by){
   if(![settings.approver_one,settings.approver_two].includes(user.id))
@@ -100,7 +108,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    approval_policy_two:settings.approver_two,forward_to:settings.forward_email,
    status:'in_review',updated_at:now
   }).eq('id',id).is('approved_first_by',null).is('approved_second_by',null)
-   .in('status',['received','in_review']).select(APPROVAL_STATE_FIELDS).maybeSingle();
+   .in('status',['received','in_review']).eq('updated_at',invoice.updated_at).select(APPROVAL_STATE_FIELDS).maybeSingle();
   if(error||!updated)return NextResponse.json({error:'Deze factuur is ondertussen gewijzigd. Vernieuw het scherm.'},{status:409});
   await logEvent(id,user.id,'first_approved','Eerste akkoord, tweede goedkeurder moet nog akkoord geven.'+reviewAudit);
   return NextResponse.json({ok:true,approvalState:updated,message:'Eerste goedkeuring vastgelegd. De andere goedkeurder moet nu akkoord geven.'});
@@ -155,7 +163,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   approved_second_by:user.id,forward_attempted_at:now,forward_error:null,updated_at:now
  }).eq('id',id).eq('approved_first_by',invoice.approved_first_by)
   .is('approved_second_by',null).is('forward_attempted_at',null)
-  .eq('status','in_review').select(APPROVAL_STATE_FIELDS).maybeSingle();
+  .eq('status','in_review').eq('updated_at',invoice.updated_at).select(APPROVAL_STATE_FIELDS).maybeSingle();
  if(lockError||!locked)return NextResponse.json({error:'De tweede goedkeuring is al in behandeling.'},{status:409});
  await logEvent(id,user.id,'second_approved','Tweede akkoord; originele PDF wordt doorgestuurd.'+reviewAudit);
  const messageId='<invoice-'+createHash('sha256').update(id).digest('hex').slice(0,28)+'@shakenstyle.com>';

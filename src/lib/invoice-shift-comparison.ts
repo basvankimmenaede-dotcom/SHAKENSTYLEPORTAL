@@ -102,7 +102,7 @@ export function compareInvoiceToShiftReports(input:{
   const queueItem=project?billing.find(b=>b.rentman_project_id===project.rentman_project_id):undefined;
   let status:ProjectCheck['status']='unverified',note='Controleer de uren en bedragen met de originele PDF.';
   if(!project){status='unknown_project';note='Dit projectnummer is nog niet gekoppeld aan een Rentman-project.';}
-  else if(!assignmentsForProject.length){status='missing_assignment';note='Geen ingeroosterde diensten voor dit crewlid op dit project.';}
+  else if(!assignmentsForProject.length){status='missing_assignment';note='Geen lokale dienst gekoppeld voor de shiftrapportcontrole; de persoonlijke Rentman-planning wordt afzonderlijk gecontroleerd.';}
   else if(actualReports.length<assignmentsForProject.length){status='missing_report';note='Er ontbreken '+(assignmentsForProject.length-actualReports.length)+' shiftrapport(en). Geplande uren zijn geen bewijs van gewerkte uren.';}
   else if((hoursDiff!==null&&Math.abs(hoursDiff)>0.05)||(travelDiff!==null&&Math.abs(travelDiff)>0.05)||(expensesDiff!==null&&Math.abs(expensesDiff)>0.01)){
    status='difference';note='De opgegeven uren of onkosten verschillen van de ingediende shiftrapporten.';
@@ -144,7 +144,7 @@ export function crewInvoiceApprovalReview(check:InvoiceCheck):InvoiceApprovalRev
   if(p.projectId===null||p.status==='unknown_project')
    warnings.push('Project '+n+' is niet gekoppeld aan Rentman.');
   else if(p.plannedShifts===0||p.status==='missing_assignment')
-   warnings.push('Er zijn geen gekoppelde diensten voor project '+n+'.');
+   warnings.push('Geen lokaal shiftrapport gekoppeld voor project '+n+'.');
   else if(!complete)
    warnings.push('Er ontbreken nog ingediende shiftrapporten voor project '+n+'.');
   if(p.invoicedHours===null)

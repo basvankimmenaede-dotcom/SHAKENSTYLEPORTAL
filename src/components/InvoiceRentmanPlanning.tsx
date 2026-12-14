@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {CalendarClock,RefreshCw} from 'lucide-react';
-import type {RentmanInvoiceProject} from '@/lib/invoice-rentman-planning';
+import {CalendarClock,RefreshCw,CheckCircle2,XCircle,AlertTriangle} from 'lucide-react';
+import {invoicePlanningEvidence,type RentmanInvoiceProject} from '@/lib/invoice-rentman-planning';
 import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
 import InvoiceShiftComparison from './InvoiceShiftComparison';
 const dt=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -35,6 +35,7 @@ export default function InvoiceRentmanPlanning({memberId,projectNumbers,invoiceH
   {!memberId||!numbers.length?<p>Selecteer een bartender en projectnummer.</p>:numbers.map(number=>{
    const live=liveByNumber.get(number),report=reportByNumber.get(number);
    const shifts=live?.status==='ok'?live.shifts:[];
+   const evidence=invoicePlanningEvidence(live);
    const minutes=shifts.length&&shifts.every(s=>s.minutes!==null)?shifts.reduce((sum,s)=>sum+(s.minutes||0),0):null;
    const claim=invoiceHours[number];const billed=claim!==null&&claim!==undefined&&claim!==''&&Number.isFinite(Number(claim))?Number(claim):null;
    const delta=minutes!==null&&billed!==null?Math.round(billed*60)-minutes:null;
@@ -42,18 +43,19 @@ export default function InvoiceRentmanPlanning({memberId,projectNumbers,invoiceH
    const reportDifference=reportComplete?report?.differenceHours??null:null;
    const reportStatus=!report?'Niet gecontroleerd':!report.plannedShifts?'Ontbreekt':reportComplete?'Ingediend':report.submittedShifts+'/'+report.plannedShifts+' ingediend';
    return <div key={number} className="invoiceRentmanProject">
-    <strong>#{number}{live?.name||report?.projectName?' · '+(live?.name||report?.projectName):''}</strong>
+    <div className="invoiceProjectHeading"><strong>#{number}{live?.name||report?.projectName?' · '+(live?.name||report?.projectName):''}</strong>
+     <span className={'invoicePlanningEvidence invoicePlanningEvidence--'+evidence} role="status">{evidence==='planned'?<><CheckCircle2 size={14}/> Bartender ingepland</>:evidence==='not_planned'?<><XCircle size={14}/> Bartender niet ingepland</>:<><AlertTriangle size={14}/> {loading?'Planning controleren…':'Planning niet bevestigd'}</>}</span></div>
     <div className={'invoiceProjectMetrics'+(comparison?'':' invoiceProjectMetricsNoReport')}>
      <span><small>Factuur</small><strong>{billed===null?'—':duration(Math.round(billed*60))}</strong></span>
      <span><small>Rentman</small><strong>{minutes===null?'—':duration(minutes)}</strong></span>
      <span className={delta!==null&&delta!==0?'invoiceRentmanWarning':''}><small>Verschil planning</small><strong>{delta===null?'—':(delta>0?'+':delta<0?'−':'')+duration(Math.abs(delta))}</strong></span>
-     {comparison&&<span className={!reportComplete?'invoiceRentmanWarning':reportDifference!==null&&Math.abs(reportDifference)>.05?'invoiceProjectDifference':''}><small>Shiftrapport</small><strong>{report?.submittedShifts?duration(Math.round(report.reportedHours*60)):reportStatus}</strong>{report?.submittedShifts&&!reportComplete&&<small>{reportStatus}</small>}{reportDifference!==null&&Math.abs(reportDifference)>.05&&<small>{reportDifference>0?'+':'−'}{duration(Math.round(Math.abs(reportDifference)*60))} verschil</small>}</span>}
+     {comparison&&<span className={!reportComplete?'invoiceRentmanWarning':reportDifference!==null&&Math.abs(reportDifference)>.05?'invoiceProjectDifference':''}><small>Shiftrapport</small><strong>{report?.submittedShifts?duration(Math.round(report.reportedHours*60)):reportStatus}</strong>{Boolean(report?.submittedShifts)&&!reportComplete&&<small>{reportStatus}</small>}{reportDifference!==null&&Math.abs(reportDifference)>.05&&<small>{reportDifference>0?'+':'−'}{duration(Math.round(Math.abs(reportDifference)*60))} verschil</small>}</span>}
     </div>
-    {loading?<p role="status">Rentman-planning ophalen…</p>:current?.error?<p className="invoiceRentmanWarning" role="alert">{current.error}</p>:live?.status!=='ok'?<p className="invoiceRentmanWarning">{live?.status==='unknown_project'?'Project niet eenduidig gekoppeld aan Rentman.':'Planning tijdelijk niet beschikbaar.'}</p>:!shifts.length?<p className="invoiceRentmanWarning">Geen persoonlijke dienst gevonden in Rentman.</p>:
+    {loading?<p role="status">Rentman-planning ophalen…</p>:current?.error?<p className="invoiceRentmanWarning" role="alert">{current.error}</p>:live?.status!=='ok'?<p className="invoiceRentmanWarning">{live?.status==='unknown_project'?'Project niet eenduidig gekoppeld aan Rentman.':'Planning tijdelijk niet beschikbaar.'}</p>:!shifts.length?<p className="invoiceRentmanWarning">Geen dienst voor deze bartender op dit project gevonden in Rentman. Controleer het projectnummer of een eventuele vervanging.</p>:
      <div className="invoiceProjectShiftRows">{shifts.map(s=><div className="invoiceProjectShiftLine" key={s.id}><span>{s.role}</span><strong title={formatted(s.startsAt)+' – '+formatted(s.endsAt)}>{shortDate(s.startsAt)} – {shortDate(s.endsAt)}</strong><span>{s.minutes===null?'—':duration(s.minutes)}</span></div>)}</div>}
    </div>;
   })}
   {comparison&&<details className="invoiceProjectReportDetails"><summary>Details shiftrapport, tarieven en onkosten</summary><InvoiceShiftComparison comparison={comparison}/></details>}
-  <p className="invoiceProjectPlanningNote">Rentman-planning is informatief, inclusief eventuele reistijd. Geen bewijs van gewerkte uren.</p>
+  <p className="invoiceProjectPlanningNote">Persoonlijke planning live uit Rentman; geen bewijs van gewerkte uren. Shiftrapporten worden apart gecontroleerd.</p>
  </section>;
 }
