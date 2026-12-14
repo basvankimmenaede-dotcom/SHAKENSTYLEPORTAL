@@ -56,6 +56,6 @@ export default function InvoiceRentmanPlanning({memberId,projectNumbers,invoiceH
    </div>;
   })}
   {comparison&&<details className="invoiceProjectReportDetails"><summary>Details shiftrapport, tarieven en onkosten</summary><InvoiceShiftComparison comparison={comparison}/></details>}
-  <p className="invoiceProjectPlanningNote">Persoonlijke planning live uit Rentman; geen bewijs van gewerkte uren. Shiftrapporten worden apart gecontroleerd.</p>
+  <p className="invoiceProjectPlanningNote">Persoonlijke planning live uit Rentman. Geen bewijs van gewerkte uren. Shiftrapporten worden apart gecontroleerd.</p>
  </section>;
 }
