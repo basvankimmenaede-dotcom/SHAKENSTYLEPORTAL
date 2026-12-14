@@ -139,7 +139,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      <ChevronDown className={'invoiceCompactChevron '+(expandedNow?'open':'')} size={18}/>
     </button>}
     {expandedNow&&<div id={'invoice-details-'+inv.id} className="invoiceCompactDetails">
-    <div className="invoiceApprovalFacts"><span>Factuurtotaal <strong>{inv.total_amount===null?'Onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</strong></span><span>{first?'1':'0'}/2 akkoord{second?' · tweede akkoord vastgelegd':''}</span></div>
+    <div className="invoiceApprovalFacts"><span>Factuurtotaal <strong>{inv.total_amount===null?'Onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</strong></span><span>{second?'2':first?'1':'0'}/2 akkoord</span></div>
     {inv.correction_reason&&<p className="muted">Correctiereden: {inv.correction_reason}</p>}
     {supplierInvoice?<div className="invoiceSupplierCompact">
       <strong>Leverancier · {INVOICE_COST_CATEGORY_LABELS[inv.cost_category as InvoiceCostCategory]||'Overig'}</strong>

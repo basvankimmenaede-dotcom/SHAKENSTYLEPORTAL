@@ -43,7 +43,7 @@ export default function InvoiceRentmanPlanning({memberId,projectNumbers,invoiceH
    const reportStatus=!report?'Niet gecontroleerd':!report.plannedShifts?'Ontbreekt':reportComplete?'Ingediend':report.submittedShifts+'/'+report.plannedShifts+' ingediend';
    return <div key={number} className="invoiceRentmanProject">
     <strong>#{number}{live?.name||report?.projectName?' · '+(live?.name||report?.projectName):''}</strong>
-    <div className="invoiceProjectMetrics">
+    <div className={'invoiceProjectMetrics'+(comparison?'':' invoiceProjectMetricsNoReport')}>
      <span><small>Factuur</small><strong>{billed===null?'—':duration(Math.round(billed*60))}</strong></span>
      <span><small>Rentman</small><strong>{minutes===null?'—':duration(minutes)}</strong></span>
      <span className={delta!==null&&delta!==0?'invoiceRentmanWarning':''}><small>Verschil planning</small><strong>{delta===null?'—':(delta>0?'+':delta<0?'−':'')+duration(Math.abs(delta))}</strong></span>
