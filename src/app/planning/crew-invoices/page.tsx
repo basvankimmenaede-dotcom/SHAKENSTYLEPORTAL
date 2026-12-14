@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import './invoice-office.css';
 import {requireModulePermission,permissionAtLeast} from '@/lib/auth';
 import {createAdminClient} from '@/lib/supabase/admin';
 import CrewInvoiceAdminList from '@/components/CrewInvoiceAdminList';
@@ -45,7 +46,8 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const session=await requireModulePermission('billing','view');
  const canManage=session.profile.role==='admin'||permissionAtLeast(session.permissionLevel,'manage');
  const query=await searchParams;
- const view:InvoiceTab=query.view==='archive'?'archive':query.view==='differences'?'differences':'open';
+ const targetId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query.invoice||'')?query.invoice||'':'';
+ const view:InvoiceTab=query.view==='archive'?'archive':query.view==='differences'?'differences':query.view==='approve'||targetId?'approve':'open';
  const page=Math.max(1,Math.min(200,Number.parseInt(query.page||'1',10)||1));
  const inboxPage=Math.max(1,Math.min(200,Number.parseInt(query.inboxPage||'1',10)||1));
  const search=(query.q||'').replace(/[^\p{L}\p{N}\s._-]/gu,'').trim().slice(0,65);
@@ -72,42 +74,39 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const matchingCrew=search?members.filter(m=>
   [m.full_name,m.company_name||'',m.company_alias||''].some(s=>s.toLowerCase().includes(search.toLowerCase()))).map(m=>m.id):[];
  const searchClauses=['invoice_number.ilike.%'+search+'%'];
+ if(/^\d{4,8}$/.test(search))searchClauses.push('project_numbers.cs.{'+search+'}');
+ const matchingSuppliers=suppliers.filter(s=>search&&s.company_name.toLowerCase().includes(search.toLowerCase())).map(s=>s.id);
+ if(matchingSuppliers.length)searchClauses.push('supplier_id.in.('+matchingSuppliers.join(',')+')');
  if(matchingCrew.length)searchClauses.push('crew_member_id.in.('+matchingCrew.join(',')+')');
  const searchClause=searchClauses.join(',');
+ const invoiceQuery=(statuses:string[])=>{const q=db.from('crew_invoices').select(INVOICE_FIELDS,{count:'exact'}).in('status',statuses);return targetId?q.eq('id',targetId):search?q.or(searchClause):q;};
  let invoicesResult:{data:Record<string,unknown>[]|null;error:unknown;count:number|null};
  let inboxResult:{data:Record<string,unknown>[]|null;error:unknown;count:number|null}|null=null;
  let archivedEmailsResult:{data:Record<string,unknown>[]|null;error:unknown}|null=null;
  if(view==='archive'){
   const results=await Promise.all([
-   (search?db.from('crew_invoices').select(INVOICE_FIELDS,{count:'exact'})
-    .in('status',['approved','rejected']).or(searchClause)
-    :db.from('crew_invoices').select(INVOICE_FIELDS,{count:'exact'})
-    .in('status',['approved','rejected']))
-    .order('updated_at',{ascending:false}).range((page-1)*PAGE_SIZE,page*PAGE_SIZE-1),
-   db.from('invoice_inbox_messages').select('id,subject,sender,received_at,archived_at,archive_reason')
-    .not('archived_at','is',null).neq('archive_reason','linked')
-    .order('archived_at',{ascending:false}).range(0,24)
+   invoiceQuery(['approved','rejected']).order('updated_at',{ascending:false}).range((targetId?0:page-1)*PAGE_SIZE,(targetId?1:page)*PAGE_SIZE-1),
+   targetId?Promise.resolve({data:[],error:null}):db.from('invoice_inbox_messages').select('id,subject,sender,received_at,archived_at,archive_reason')
+    .not('archived_at','is',null).neq('archive_reason','linked').order('archived_at',{ascending:false}).range(0,24)
   ]);
-  invoicesResult=results[0];
-  archivedEmailsResult=results[1];
+  invoicesResult=results[0];archivedEmailsResult=results[1];
  }else if(view==='differences'){
-  // Compute deviations from submitted reports. Never classify missing reports as actual time discrepancies.
-  const q=db.from('crew_invoices').select(INVOICE_FIELDS,{count:'exact'})
-   .in('status',['received','in_review','correction_sending','correction_needed']);
-  invoicesResult=await (search?q.or(searchClause):q).order('created_at',{ascending:false}).limit(300);
+  invoicesResult=await invoiceQuery(['received','in_review','correction_sending','correction_needed']).order('created_at',{ascending:false}).limit(300);
+ }else if(view==='approve'){
+  invoicesResult=await invoiceQuery(['received','in_review','correction_sending','correction_needed']).order('created_at',{ascending:false}).range((targetId?0:page-1)*PAGE_SIZE,(targetId?1:page)*PAGE_SIZE-1);
  }else{
-  const results=await Promise.all([
-   (search?db.from('crew_invoices').select(INVOICE_FIELDS,{count:'exact'})
-     .in('status',['received','in_review','correction_sending','correction_needed']).or(searchClause)
-    :db.from('crew_invoices').select(INVOICE_FIELDS,{count:'exact'})
-     .in('status',['received','in_review','correction_sending','correction_needed'])).order('created_at',{ascending:false})
-     .range((page-1)*PAGE_SIZE,page*PAGE_SIZE-1),
-   db.from('invoice_inbox_messages').select('id,sender,subject,received_at,status,attachments,error_message')
-    .is('archived_at',null).order('received_by_portal_at',{ascending:false})
-    .range((inboxPage-1)*PAGE_SIZE,inboxPage*PAGE_SIZE-1)
-  ]);
-  invoicesResult=results[0];
-  inboxResult=results[1];
+  invoicesResult={data:[],error:null,count:0};
+  let inbox=db.from('invoice_inbox_messages').select('id,sender,subject,received_at,status,attachments,error_message',{count:'exact'}).is('archived_at',null);
+  if(search){
+   const filters=['invoice_number.ilike.%'+search+'%','supplier_name.ilike.%'+search+'%','filename.ilike.%'+search+'%'];
+   if(matchingCrew.length)filters.push('suggested_crew_member_id.in.('+matchingCrew.join(',')+')');
+   if(/^\d{4,8}$/.test(search))filters.push('project_numbers.cs.{'+search+'}');
+   const {data:matching,error:matchError}=await db.from('invoice_pdf_extractions').select('message_id').or(filters.join(',')).limit(1000);
+   if(matchError)throw new Error('Zoeken in nieuwe facturen mislukt.');
+   const ids=[...new Set((matching||[]).map(x=>x.message_id))];
+   inbox=inbox.or(['sender.ilike.%'+search+'%','subject.ilike.%'+search+'%',...(ids.length?['id.in.('+ids.join(',')+')']:[])].join(','));
+  }
+  inboxResult=await inbox.order('received_by_portal_at',{ascending:false}).range((inboxPage-1)*PAGE_SIZE,inboxPage*PAGE_SIZE-1);
  }
  if(invoicesResult.error||inboxResult?.error||archivedEmailsResult?.error)
   throw new Error('Het factuuroverzicht kon niet volledig worden geladen.');
@@ -150,10 +149,18 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  // make correct, fully reconciled PDF lines appear as an arithmetic failure.
  const auditMap=new Map((openPdfs.data||[]).map(e=>[e.id,
   auditInvoiceText(String(e.text_preview||''),(e.project_numbers||[]) as string[],null)]));
+ const effectiveMatches=new Map((openPdfs.data||[]).map(e=>{
+  const fields=(e.ai_fields||{}) as Record<string,{value?:string}>;
+  const fresh=findCrewInvoiceMatch({supplierName:e.supplier_name||null,supplierEmail:fields.supplier_email?.value||null,detectedEmails:e.detected_emails||[],documentText:e.text_preview||null},members);
+  const storedValid=Boolean(e.suggested_crew_member_id&&names.has(e.suggested_crew_member_id));
+  if(storedValid&&fresh.strength==='none')return [e.id,{suggestedCrewMemberId:e.suggested_crew_member_id,strength:e.match_strength,reason:e.match_reason}] as const;
+  if(storedValid&&fresh.suggestedCrewMemberId&&fresh.suggestedCrewMemberId!==e.suggested_crew_member_id)return [e.id,{suggestedCrewMemberId:null,strength:'ambiguous',reason:'Eerdere en actuele herkenning verschillen; bevestig de bartender.'}] as const;
+  return [e.id,fresh] as const;
+ }));
  const pendingForComparison=(openPdfs.data||[])
-  .filter(e=>!e.linked_invoice_id&&e.suggested_crew_member_id&&Array.isArray(e.project_numbers)&&e.project_numbers.length)
+  .filter(e=>!e.linked_invoice_id&&effectiveMatches.get(e.id)?.suggestedCrewMemberId&&Array.isArray(e.project_numbers)&&e.project_numbers.length)
   .map(e=>({
-   id:e.id,crew_member_id:String(e.suggested_crew_member_id),
+   id:e.id,crew_member_id:String(effectiveMatches.get(e.id)?.suggestedCrewMemberId),
    project_numbers:e.project_numbers as string[],
    project_lines:auditedClaims(e.project_lines,auditMap.get(e.id)!)
   }));
@@ -197,9 +204,10 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   const storedGross=e.total_amount===null?null:Number(e.total_amount);
   const grossMismatch=auditedGross!==null&&storedGross!==null&&Math.abs(auditedGross-storedGross)>0.02;
   const visibleGross=auditedGross??storedGross;
-  const duplicateCandidates=registeredInvoices.filter(row=>String(row.invoice_number).toLowerCase()===
-    String(e.invoice_number||'').toLowerCase());
-  const exact=duplicateCandidates.find(row=>e.invoice_date===row.invoice_date
+  const match=effectiveMatches.get(e.id)!;
+  const supplier=suppliers.find(s=>s.company_name.trim().toLowerCase()===String(e.supplier_name||'').trim().toLowerCase());
+  const duplicateCandidates=registeredInvoices.filter(row=>(match.suggestedCrewMemberId?row.crew_member_id===match.suggestedCrewMemberId: supplier?row.supplier_id===supplier.id:false)&&String(row.invoice_number).trim().toLowerCase()===String(e.invoice_number||'').trim().toLowerCase());
+  const exact=duplicateCandidates.find(row=>row.status!=='rejected'&&e.invoice_date===row.invoice_date
    &&visibleGross!==null&&row.total_amount!==null
    &&Math.abs(visibleGross-Number(row.total_amount))<0.01);
   const existing=exact||duplicateCandidates[0];
@@ -210,11 +218,6 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     names.get(existing.crew_member_id||'')||'Bartender',
    project_numbers:existing.project_numbers||[],exact_match:Boolean(exact)
   }:null;
-  const fields=(e.ai_fields||{}) as Record<string,{value?:string}>;
-  const match=findCrewInvoiceMatch({
-   supplierName:e.supplier_name||null,supplierEmail:fields.supplier_email?.value||null,
-   detectedEmails:e.detected_emails||[],documentText:text||null
-  },members);
   return {...safe,total_amount:visibleGross,
    recognition_total_amount:grossMismatch?storedGross:null,
    existing_invoice:existingInvoice,suggested_crew_member_id:match.suggestedCrewMemberId,
@@ -243,12 +246,12 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     lastSyncResult={imapResult.data?.last_sync_result||null}/>
   </section>
   <InvoiceOfficeTabs active={view} counts={{
-   open:(openCount.count||0)+(inboxCount.count||0),archive:archiveCount.count||0,
+   open:inboxCount.count||0,approve:openCount.count||0,archive:archiveCount.count||0,
    differences:view==='differences'?visibleInvoices.length:0
   }}/>
   <form className="invoiceOfficeSearch" method="get" action="/planning/crew-invoices">
    <input type="hidden" name="view" value={view}/>
-   <input className="input" name="q" defaultValue={search} placeholder="Zoek op factuurnummer of medewerker"/>
+   <input className="input" name="q" defaultValue={search} placeholder="Zoek op naam, factuurnummer of project"/>
    <button className="button secondary" type="submit">Zoeken</button>
    {search&&<Link className="button secondary" href={'/planning/crew-invoices?view='+view}>Wissen</Link>}
   </form>
@@ -272,7 +275,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     configuredForwardTo={config.forward_email}/>:
     <div className="notice">Geen bekende afwijkingen in deze selectie. Onvolledig herkende facturen staan onder Te controleren.</div>}
    {pager(view,page,visibleInvoices.length,searchQuery)}
-  </>:<>
+  </>:view==='open'?<>
    <section className="invoiceOfficeInbox">
     <div className="invoiceSectionHeader"><h2>Binnengekomen facturen</h2>
      <span>{inboxResult?.count||0} openstaand</span></div>
@@ -280,13 +283,14 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
      extractions={extractRows} reviews={(attachmentReviews.data||[]) as import('@/components/InvoiceAttachmentDecision').AttachmentReview[]} members={members} suppliers={suppliers} canManage={canManage}/>
     {inboxPage>1||((inboxResult?.count||0)>PAGE_SIZE)?<div className="invoicePageNav">
      <span>Pagina {inboxPage} van {Math.ceil((inboxResult?.count||0)/PAGE_SIZE)||1}</span>
-     {inboxPage>1&&<Link className="button secondary" href={'?view=open&inboxPage='+(inboxPage-1)}>Vorige e-mails</Link>}
-     {inboxPage*PAGE_SIZE<(inboxResult?.count||0)&&<Link className="button secondary" href={'?view=open&inboxPage='+(inboxPage+1)}>Volgende e-mails</Link>}
+     {inboxPage>1&&<Link className="button secondary" href={'?view=open&inboxPage='+(inboxPage-1)+searchQuery}>Vorige e-mails</Link>}
+     {inboxPage*PAGE_SIZE<(inboxResult?.count||0)&&<Link className="button secondary" href={'?view=open&inboxPage='+(inboxPage+1)+searchQuery}>Volgende e-mails</Link>}
     </div>:null}
    </section>
+  </>:<>
    <section className="invoiceOfficePending">
     <div className="invoiceSectionHeader"><h2>Wacht op goedkeuring</h2>
-     <span>{invoicesResult.count||0} facturen</span></div>
+     <span>{invoicesResult.count||0} facturen · <Link href={'?view=differences'+searchQuery}>Alleen afwijkingen</Link></span></div>
     <CrewInvoiceAdminList highlightedInvoiceId={query.invoice||null} invoices={visibleInvoices} comparisons={comparisons}
      canManage={canManage} currentUserId={session.user.id} approvers={approvers}
      configuredOne={config.approver_one||''} configuredTwo={config.approver_two||''}

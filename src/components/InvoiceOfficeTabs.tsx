@@ -1,21 +1,21 @@
 import Link from 'next/link';
 import {Archive,ClipboardCheck,AlertTriangle} from 'lucide-react';
-export type InvoiceTab='open'|'differences'|'archive';
+export type InvoiceTab='open'|'approve'|'differences'|'archive';
 const entries=[
- {key:'open',label:'Te controleren',icon:ClipboardCheck},
- {key:'differences',label:'Afwijkingen',icon:AlertTriangle},
+ {key:'open',label:'Nieuw binnengekomen',icon:ClipboardCheck},
+ {key:'approve',label:'Goedkeuren',icon:AlertTriangle},
  {key:'archive',label:'Archief',icon:Archive}
 ] as const;
-export default function InvoiceOfficeTabs({active,counts}:{active:InvoiceTab;counts:{open:number;archive:number;differences:number}}){
+export default function InvoiceOfficeTabs({active,counts}:{active:InvoiceTab;counts:{open:number;approve:number;archive:number;differences:number}}){
  return <nav className="invoiceOfficeTabs" aria-label="Factuuroverzicht">
   {entries.map(entry=>{
    const Icon=entry.icon;
    return <Link href={'/planning/crew-invoices?view='+entry.key} key={entry.key}
-    className={'invoiceOfficeTab '+(active===entry.key?'active':'')}>
+    className={'invoiceOfficeTab '+(active===entry.key||active==='differences'&&entry.key==='approve'?'active':'')}>
     <Icon size={17}/><span>{entry.label}</span>
     {entry.key==='open'&&<strong>{counts.open}</strong>}
     {entry.key==='archive'&&<strong>{counts.archive}</strong>}
-    {entry.key==='differences'&&counts.differences>0&&<strong>{counts.differences}</strong>}
+    {entry.key==='approve'&&<strong>{counts.approve}</strong>}
    </Link>;
   })}
  </nav>;

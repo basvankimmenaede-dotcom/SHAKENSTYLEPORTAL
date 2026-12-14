@@ -1,6 +1,8 @@
 'use client';
 import Link from 'next/link';
 import {useEffect,useState} from 'react';
+import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions} from './InvoiceBook';
+import InvoiceHistoryPanel from './InvoiceHistoryPanel';
 import {useRouter} from 'next/navigation';
 import {CheckCircle2,Clock3,MailCheck,AlertTriangle,ChevronDown} from 'lucide-react';
 import InvoiceShiftComparison from '@/components/InvoiceShiftComparison';
@@ -10,7 +12,7 @@ import {canDeclineInvoice} from '@/lib/invoice-decision';
 import {INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory} from '@/lib/invoice-suppliers';
 
 type Invoice={
- id:string;extraction_id:string|null;supplier_id:string|null;billing_item_id:string|null;cost_category:string|null;invoice_number:string;name:string;total_amount:number|null;status:string;
+ id:string;crew_member_id:string|null;invoice_date?:string|null;extraction_id:string|null;supplier_id:string|null;billing_item_id:string|null;cost_category:string|null;invoice_number:string;name:string;total_amount:number|null;status:string;
  correction_reason:string|null;created_at:string;approved_first_by:string|null;approved_second_by:string|null;
  project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
  approval_policy_one:string|null;approval_policy_two:string|null;forward_to:string|null;
@@ -21,6 +23,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  invoices:Invoice[];canManage:boolean;currentUserId:string;approvers:Approver[];
  configuredOne:string;configuredTwo:string;configuredForwardTo:string;comparisons:Record<string,InvoiceCheck>;highlightedInvoiceId?:string|null;
 }){
+ const book=useInvoiceBook();
  const [expanded,setExpanded]=useState<string|null>(highlightedInvoiceId&&invoices.some(i=>i.id===highlightedInvoiceId)?highlightedInvoiceId:null);
  const [selected,setSelected]=useState<string|null>(null);
  const [approvalConfirm,setApprovalConfirm]=useState<{id:string;differences:string[];warnings:string[]}|null>(null);
@@ -83,15 +86,22 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    if(url.endsWith('/reject')||url.endsWith('/request-correction')){
     setHiddenIds(previous=>new Set(previous).add(id));
    }else router.refresh();
+   if(url.endsWith('/approve')||url.endsWith('/reject')||url.endsWith('/request-correction'))book.finish([id],url.endsWith('/approve')?'processed':'correction');
+   if(url.endsWith('/project-review')){book.setDirty(false);setEditId(null);}
   }catch(e){setError(e instanceof Error?e.message:'Actie mislukt.');}
   finally{setSaving(null);}
  }
  const visibleInvoices=invoices.filter(inv=>!hiddenIds.has(inv.id));
- if(!visibleInvoices.length)return <p className="invoiceQueueEmpty">Geen openstaande facturen</p>;
- return <div className="stack">
+ const bookEligible=visibleInvoices.filter(inv=>canManage&&ready&&[inv.approval_policy_one||configuredOne,inv.approval_policy_two||configuredTwo].includes(currentUserId)&&currentUserId!==inv.approved_first_by&&!inv.approved_second_by&&!inv.forward_attempted_at&&['received','in_review'].includes(inv.status));
+ const bookCurrent=visibleInvoices.find(inv=>inv.id===book.current);
+ const renderedInvoices=book.active?visibleInvoices.filter(inv=>inv.id===book.current):visibleInvoices;
+ if(!visibleInvoices.length&&!book.active)return <p className="invoiceQueueEmpty">Geen openstaande facturen</p>;
+ const content=<div className="stack invoiceApprovalList">
+  {!book.active&&<div className="invoiceListToolbar"><InvoiceBookStart count={bookEligible.length} label="Start goedkeuringsronde" onClick={()=>book.start(bookEligible.map(inv=>inv.id))}/></div>}
+  {!book.active&&<div className="invoiceListHead"><span>Bartender / leverancier</span><span>Project · uren</span><span>Bedrag</span><span>Controle · akkoord</span><span/></div>}
   {(error||notice)&&<p className={'invoiceProcessMessage '+(error?'error':'success')} role={error?'alert':'status'}>{error||notice}</p>}
   {!ready&&<div className="notice">Stel eerst twee goedkeurders en het boekhoudadres in bij <Link href="/planning/instellingen/factuurverwerking">Factuurverwerking</Link>.</div>}
-  {visibleInvoices.map(inv=>{
+  {renderedInvoices.map(inv=>{
    const first=inv.approved_first_by,second=inv.approved_second_by;
    const approverIds=[inv.approval_policy_one||configuredOne,inv.approval_policy_two||configuredTwo];
    const allowed=canManage&&ready&&approverIds.includes(currentUserId)&&currentUserId!==first&&!second&&!inv.forward_attempted_at
@@ -109,14 +119,15 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const comparisonLabel=supplierInvoice?'Leverancier':hasDifferences?'Afwijking':
     hasWarnings?'Controle nodig':priorInvoiceExists?'Eerder gefactureerd':
     'Uren & tarief kloppen';
-   const expandedNow=expanded===inv.id;
+   const expandedNow=book.active||expanded===inv.id;
    return <section key={inv.id} id={'invoice-'+inv.id}
         className={'card invoiceApprovalCard invoiceApprovalCompact '+(highlightedInvoiceId===inv.id?'invoiceFocused':'')}>
-    <button className="invoiceCompactToggle" type="button" aria-expanded={expandedNow}
+    {!book.active&&<button className="invoiceCompactToggle" type="button" aria-expanded={expandedNow}
      aria-controls={expandedNow?'invoice-details-'+inv.id:undefined} onClick={()=>toggleInvoice(inv.id)}>
      <span className="invoiceCompactIdentity"><strong>{inv.name}</strong>
-      <span>{inv.invoice_number} · {(inv.project_numbers||[]).length?(inv.project_numbers||[]).map(n=>'#'+n).join(' · '):'Geen projectnummer'}</span>
+      <span>{inv.invoice_number}{inv.invoice_date?' · '+new Date(inv.invoice_date+'T12:00:00').toLocaleDateString('nl-NL'):''}</span>
      </span>
+     <span className="invoiceQueueProject"><strong>{inv.project_numbers?.length?inv.project_numbers.map(n=>'#'+n).join(' · '):'Geen projectnummer'}</strong><small>{inv.project_lines?.length&&inv.project_lines.every(l=>l.work_hours!==null)?inv.project_lines.reduce((sum,l)=>sum+Number(l.work_hours||0),0).toLocaleString('nl-NL')+' uur':'Uren onbekend'}</small></span>
      <span className="invoiceCompactAmount">{inv.total_amount===null?'Bedrag onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</span>
      <span className="invoiceCompactFlags">
       <span className={'invoiceCompactComparison '+(supplierInvoice?'':hasDifferences?'danger':hasWarnings||priorInvoiceExists?'attention':'match')}>{comparisonLabel}</span>
@@ -125,7 +136,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
        <span className="invoiceCompactState">{forwarding?'Verzending controleren':labels[inv.status]}</span>}
      </span>
      <ChevronDown className={'invoiceCompactChevron '+(expandedNow?'open':'')} size={18}/>
-    </button>
+    </button>}
     {expandedNow&&<div id={'invoice-details-'+inv.id} className="invoiceCompactDetails">
     {inv.correction_reason&&<p className="muted">Correctiereden: {inv.correction_reason}</p>}
     {supplierInvoice?<div className="invoiceSupplierCompact">
@@ -155,6 +166,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
         }))})}>Projectgegevens opslaan</button>
        <button className="button secondary" type="button" onClick={()=>setEditId(null)}>Annuleren</button></div>
      </div>}
+    <InvoiceHistoryPanel input={{id:inv.id,crew_member_id:inv.crew_member_id,supplier_id:inv.supplier_id,invoice_number:inv.invoice_number,total_amount:inv.total_amount,project_numbers:editId===inv.id&&editValid?editNumbers:inv.project_numbers}} revision={inv.status+'|'+(inv.approved_first_by||'')}/>
     <div className="invoiceApprovalSteps">
      {approverIds.filter(Boolean).map((id,i)=>{
       const completed=first===id||second===id;
@@ -172,19 +184,19 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       </div>
     </div>}
     <div className="invoiceApprovalActions">
-     {inv.extraction_id&&<button className="button secondary" type="button" onClick={()=>setPreview({id:inv.extraction_id!,number:inv.invoice_number})}>PDF bekijken</button>}
+     {!book.active&&inv.extraction_id&&<button className="button secondary" type="button" onClick={()=>setPreview({id:inv.extraction_id!,number:inv.invoice_number})}>PDF bekijken</button>}
      {canEdit&&editId!==inv.id&&<button className="button secondary" type="button" onClick={()=>startEdit(inv)}>Gegevens aanpassen</button>}
      {supplierInvoice&&canManage&&<Link className="button secondary"
-      href={inv.billing_item_id?'/planning/billing':'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)}>
+      href={inv.billing_item_id?'/planning/billing/'+encodeURIComponent(inv.billing_item_id):'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)} target="_blank" rel="noopener noreferrer">
       {inv.billing_item_id?'Gekoppeld aan facturatie':'Koppelen aan handmatige factuur'}
      </Link>}
-     {allowed&&<button className="button orange" type="button" disabled={Boolean(saving)}
+     <InvoiceBookActions bookMode={book.active}>{allowed&&<button className="button orange" type="button" disabled={Boolean(saving)||editId===inv.id}
       onClick={()=>{
        if(hasDifferences){setError('');setApprovalConfirm({id:inv.id,differences:approvalReview.differences,warnings:approvalReview.warnings});}
        else void post(inv.id,'/api/crew/admin/invoices/'+inv.id+'/approve');
       }}>
-      {saving===inv.id?'Verwerken…':first?'Tweede akkoord & doorsturen':'Factuur goedkeuren (1/2)'}
-     </button>}
+      {saving===inv.id?'Verwerken…':first?'Akkoord & doorsturen':book.active?'Goedkeuren & volgende':'Factuur goedkeuren (1/2)'}
+     </button>}</InvoiceBookActions>
      {canManage&&['received','in_review'].includes(inv.status)&&!canDecline&&
       <span className="invoiceApprovalInlineReason" title="Niet toegestaan met deze rechten of factuurstatus.">
        Afkeuren niet toegestaan met deze rechten of status
@@ -247,4 +259,8 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     </div>
   </div>}
  </div>;
+ if(book.active)return <InvoiceBookFrame book={book} busy={Boolean(saving)} title={bookCurrent?bookCurrent.name+' · '+bookCurrent.invoice_number:'Goedkeuringsronde'} pdfUrl={bookCurrent?.extraction_id?'/api/crew/admin/invoice-extraction/'+encodeURIComponent(bookCurrent.extraction_id)+'/pdf':null}>
+  {bookCurrent?content:<p className="invoiceBookNoPdf">Deze factuur is inmiddels verwerkt of niet meer beschikbaar. Ga naar de volgende.</p>}
+ </InvoiceBookFrame>;
+ return content;
 }

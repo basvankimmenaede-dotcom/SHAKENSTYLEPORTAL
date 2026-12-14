@@ -65,7 +65,7 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
       {item.previousInvoiceClaims!.map(claim=><Link key={claim.invoiceId}
         href={'/planning/crew-invoices?view='+(claim.status==='approved'?'archive':'open')+
           '&q='+encodeURIComponent(claim.invoiceNumber)+'&invoice='+encodeURIComponent(claim.invoiceId)+
-          '#invoice-'+claim.invoiceId}>
+          '#invoice-'+claim.invoiceId} target="_blank" rel="noopener noreferrer">
         {claim.invoiceNumber} ({claim.workHours===null?'uren onbekend':hours(claim.workHours)} · {claim.status==='approved'?'goedgekeurd':'openstaand'})
        </Link>)}
       {item.cumulativeOverbilledHours!=null&&item.cumulativeOverbilledHours>0.05&&<span className="invoicePreviousWarning">

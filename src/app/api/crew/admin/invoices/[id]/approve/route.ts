@@ -5,6 +5,8 @@ import {createClient} from '@/lib/supabase/server';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
 import {getInvoiceProcessingSettings,invoiceEmailPattern,uuidPattern} from '@/lib/invoice-processing-settings';
+import {loadInvoiceHistory} from '@/lib/invoice-history-server';
+import {historyWarning} from '@/lib/invoice-history';
 import {loadCrewInvoiceComparisons} from '@/lib/invoice-comparison-loader';
 import {crewInvoiceApprovalReview,invoiceDifferencesConfirmed,type InvoiceApprovalReview} from '@/lib/invoice-shift-comparison';
 
@@ -64,6 +66,8 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
     project_lines:invoice.project_lines
    }]);
    approvalReview=crewInvoiceApprovalReview(checked[invoice.id]||{status:'unverified',projects:[]});
+   const history=await loadInvoiceHistory(admin,{id:invoice.id,crew_member_id:invoice.crew_member_id,invoice_number:invoice.invoice_number,total_amount:invoice.total_amount,project_numbers:invoice.project_numbers});
+   approvalReview.warnings.push(...history.map(m=>'Factuur '+m.invoiceNumber+' ('+m.status+'): '+historyWarning(m)));
    const body=await request.json().catch(()=>({}));
    if(!invoiceDifferencesConfirmed(approvalReview,body?.confirmedDifferences))
     return NextResponse.json({error:'Bevestig de actuele afwijkingen voordat je goedkeurt.',confirmationRequired:approvalReview.differences,warnings:approvalReview.warnings},{status:409});

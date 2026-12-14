@@ -1034,3 +1034,28 @@ test('Unrecognized bartender is marked red in both incoming invoice overview and
  assert.match(ui,/!displayName&&!knownSupplier/);
  assert.match(css,/\.invoiceQuickCrewMissing strong/);
 });
+
+const {matchInvoiceHistory,historyInvoiceUrl}=loadTypeScriptModule('src/lib/invoice-history.ts');
+test('History checks same crew only, across project, number, amount and rejected invoices',()=>{
+ const input={id:'current',crew_member_id:'crew1',invoice_number:' ABC-1 ',total_amount:375.50,project_numbers:['11121']};
+ const row=(id,extra={})=>({id,crew_member_id:'crew1',invoice_number:'old',status:'approved',total_amount:10,project_numbers:[],...extra});
+ const matches=matchInvoiceHistory(input,[row('current',{invoice_number:'abc-1'}),row('other',{crew_member_id:'crew2',invoice_number:'abc-1',total_amount:375.50,project_numbers:['11121']}),row('number',{invoice_number:'abc-1',status:'rejected'}),row('project',{project_numbers:['11121']}),row('amount',{total_amount:'375.50'}),row('unrelated')]);
+ assert.equal(matches.length,3);assert.equal(matches[0].id,'number');assert.equal(matches.find(x=>x.id==='project').overlap[0],'11121');assert.equal(matches.find(x=>x.id==='amount').sameAmount,true);
+ assert.match(historyInvoiceUrl(matches[0]),/view=archive&invoice=number/);
+});
+test('Book uses original protected PDF links, separate steps, fixed footer, and explicit success navigation',()=>{
+ const book=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceBook.tsx'),'utf8');
+ const inbox=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
+ const approval=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ const page=fs.readFileSync(path.join(__dirname,'../src/app/planning/crew-invoices/page.tsx'),'utf8');
+ assert.match(book,/Niet-opgeslagen wijzigingen/);assert.match(book,/invoiceBookFooter/);assert.match(book,/createPortal/);
+ assert.match(inbox,/book\.finish\(keys\)/);assert.match(approval,/book\.finish\(\[id\]/);
+ assert.match(page,/effectiveMatches/);assert.match(page,/row\.crew_member_id===match\.suggestedCrewMemberId/);
+ assert.match(inbox,/action:'classify',kind:'ignored',note:'Duplicaat/);
+});
+test('History is refreshed on approval server and project/amount warnings do not reject registration',()=>{
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/approve/route.ts'),'utf8');
+ const link=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoice-extraction/[id]/route.ts'),'utf8');
+ assert.match(api,/await loadInvoiceHistory/);assert.match(api,/approvalReview\.warnings\.push/);
+ assert.match(link,/history\.find\(m=>m\.sameNumber\)/);
+});

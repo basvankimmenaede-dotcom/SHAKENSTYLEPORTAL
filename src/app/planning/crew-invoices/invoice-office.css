@@ -1,0 +1,130 @@
+/* Invoice workspace design system. Scoped to this route; no changes to other portal pages. */
+.invoiceOfficePage{--inv-border:#e1ddd8;--inv-muted:#6e665d;--inv-bg:#f8f7f5;--inv-orange:#e97527;--inv-red:#ad3024;--inv-green:#24683f;--inv-amber:#8f5719;--inv-gap:12px;width:min(1600px,calc(100% - 40px));max-width:1600px;padding-top:20px}
+.invoiceOfficePage .hero{padding:16px 0;margin:0 0 12px;background:none;border:0;box-shadow:none}
+.invoiceOfficePage .hero h1{font-size:25px;line-height:1.2}
+.invoiceOfficePage .hero p{font-size:12px;line-height:1.5}
+.invoiceOfficePage .invoiceOfficeTabs{gap:6px;margin:0 0 16px}
+.invoiceOfficePage .invoiceOfficeTab{min-height:44px;padding:8px 14px;font-size:13px;border-radius:6px 6px 0 0}
+.invoiceOfficePage .invoiceOfficeSearch{max-width:none;gap:8px;margin-bottom:12px}
+.invoiceOfficePage .invoiceSectionHeader{margin:16px 0 8px;align-items:center}
+.invoiceOfficePage .invoiceSectionHeader h2{font-size:16px}
+.invoiceOfficePage .invoiceSectionHeader>span{font-size:12px}
+.invoiceOfficePage .invoiceReviewSection,.invoiceOfficePage .invoiceApprovalCard,.invoiceOfficePage .invoiceArchiveEntry{border:1px solid var(--inv-border);box-shadow:none;border-radius:8px}
+.invoiceOfficePage .invoiceReviewHeading{display:flex;align-items:center;gap:12px;padding:12px 16px}
+.invoiceOfficePage .invoiceReviewHeading>div{flex:1}
+.invoiceOfficePage .invoiceReviewHeading h2{font-size:15px}
+.invoiceOfficePage .invoiceOfficePending>.stack{gap:6px}
+.invoiceOfficePage .invoiceListToolbar{display:flex;justify-content:flex-end;margin-bottom:4px}
+.invoiceOfficePage .invoiceListHead,.invoiceOfficePage .invoiceReviewItemHeader.invoiceQueueRow,.invoiceOfficePage .invoiceApprovalCompact .invoiceCompactToggle{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr) 120px minmax(0,1.6fr) 20px;align-items:center;gap:12px;padding:10px 16px;box-sizing:border-box}
+.invoiceOfficePage .invoiceListHead{font-size:11px;font-weight:650;color:var(--inv-muted);background:#f1efec;min-height:36px;border-radius:6px}
+.invoiceOfficePage .invoiceListHead>span:nth-child(3){text-align:right}
+.invoiceOfficePage .invoiceReviewItemHeader.invoiceQueueRow,.invoiceOfficePage .invoiceApprovalCompact .invoiceCompactToggle{min-height:58px;background:#fff}
+.invoiceOfficePage .invoiceReviewItemHeader.invoiceQueueRow:hover,.invoiceOfficePage .invoiceApprovalCompact .invoiceCompactToggle:hover{background:#fbfaf8}
+.invoiceOfficePage .invoiceQueueIdentity,.invoiceOfficePage .invoiceCompactIdentity,.invoiceOfficePage .invoiceQueueProject{min-width:0}
+.invoiceOfficePage .invoiceQueueIdentity strong,.invoiceOfficePage .invoiceCompactIdentity strong,.invoiceOfficePage .invoiceQueueProject strong{font-size:13px;overflow-wrap:anywhere;line-height:1.3}
+.invoiceOfficePage .invoiceQueueIdentity small,.invoiceOfficePage .invoiceCompactIdentity>span,.invoiceOfficePage .invoiceQueueProject small{font-size:11px;overflow-wrap:anywhere;color:var(--inv-muted);line-height:1.4}
+.invoiceOfficePage .invoiceQueuePrice,.invoiceOfficePage .invoiceCompactAmount{font-size:14px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.invoiceOfficePage .invoiceQueueFlags,.invoiceOfficePage .invoiceCompactFlags{justify-content:flex-start;gap:4px 6px;min-width:0;flex-wrap:wrap}
+.invoiceOfficePage .invoiceQueueFlag,.invoiceOfficePage .invoiceCompactComparison,.invoiceOfficePage .invoiceCompactProgress{font-size:11px;white-space:normal;line-height:1.3}
+.invoiceOfficePage .invoiceQuickAmount,.invoiceOfficePage .invoiceQuickFacts>div.invoiceQuickCrewMissing{margin:0;min-width:0;padding:8px;border-radius:6px}
+.invoiceOfficePage .invoiceQuickFacts{gap:12px;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
+.invoiceOfficePage .invoiceQuickFacts>div{padding:8px;min-width:0}
+.invoiceOfficePage .invoiceQuickFacts strong,.invoiceOfficePage .invoiceQuickFacts small{font-size:12px;line-height:1.4}
+.invoiceOfficePage .invoiceQueueDetail,.invoiceOfficePage .invoiceCompactDetails{padding:12px 16px;gap:12px}
+.invoiceOfficePage .invoiceQuickReview,.invoiceOfficePage .invoiceAuditCompact,.invoiceOfficePage .invoiceQuickEditor{border-radius:6px;box-shadow:none}
+.invoiceOfficePage .invoiceQueueDetail .invoiceReviewFooter>span{display:block;flex-basis:100%}
+.invoiceOfficePage .invoiceHistoryPanel{border:1px solid var(--inv-border);background:white;border-radius:6px;padding:12px;display:grid;gap:10px;min-width:0}
+.invoiceOfficePage .invoiceHistoryPanel>header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.invoiceOfficePage .invoiceHistoryPanel>header strong{font-size:15px}
+.invoiceOfficePage .invoiceHistoryPanel>header small,.invoiceOfficePage .invoiceHistoryRow small{font-size:12px;color:var(--inv-muted)}
+.invoiceOfficePage .invoiceHistoryPanel p{margin:0;font-size:13px;line-height:1.45}
+.invoiceOfficePage .invoiceHistoryClear,.invoiceOfficePage .invoiceHistoryWarning{display:flex;align-items:flex-start;gap:8px}
+.invoiceOfficePage .invoiceHistoryClear{color:var(--inv-green)}
+.invoiceOfficePage .invoiceHistoryWarning{color:var(--inv-amber)}
+.invoiceOfficePage .invoiceHistoryRows{display:grid;gap:8px}
+.invoiceOfficePage .invoiceHistoryRow{display:flex;align-items:center;gap:10px;padding:9px 10px;border-left:3px solid #d59a39;background:#fff8ec;border-radius:4px;min-width:0}
+.invoiceOfficePage .invoiceHistoryRow.danger{border-color:#b03225;background:#fff0ed}
+.invoiceOfficePage .invoiceHistoryRow>div{display:grid;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.invoiceOfficePage .invoiceHistoryLink{display:flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;color:#8b4c23;text-decoration:underline}
+.invoiceOfficePage .button,.invoiceOfficePage .input,.invoiceOfficePage .select,.invoiceOfficePage select.select,.invoiceOfficePage .invoiceBook .button{box-sizing:border-box;min-height:40px;height:auto;font-size:13px;line-height:1.3;border-radius:6px;padding:9px 13px;box-shadow:none;transform:none;max-width:100%}
+.invoiceOfficePage .button{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:normal;text-align:center;width:auto}
+.invoiceOfficePage .button:disabled{opacity:.48;cursor:not-allowed;transform:none}
+.invoiceOfficePage .button:focus-visible,.invoiceOfficePage .invoiceHistoryLink:focus-visible{outline:2px solid #a9501d;outline-offset:2px}
+.invoiceOfficePage .input,.invoiceOfficePage .select{width:100%;min-width:0;background:white}
+.invoiceOfficePage .invoiceOfficeSearch>.input{flex:1}
+.invoiceOfficePage .invoiceBook{position:fixed;inset:0;z-index:1100;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#f7f6f4;color:#292521;font-size:13px;line-height:1.45;overflow:hidden}
+.invoiceOfficePage .invoiceBookHeader{display:grid;grid-template-columns:minmax(130px,1fr) minmax(160px,360px) minmax(130px,1fr);align-items:center;gap:16px;padding:12px 20px;background:#fff;border-bottom:1px solid var(--inv-border)}
+.invoiceOfficePage .invoiceBookHeader>.button{justify-self:start}
+.invoiceOfficePage .invoiceBookHeader>.invoiceBookNavigation{justify-self:end}
+.invoiceOfficePage .invoiceBookProgress{text-align:center;display:grid;gap:6px;font-size:14px}
+.invoiceOfficePage .invoiceBookProgressTrack{height:4px;border-radius:10px;background:#eeeae5;overflow:hidden}
+.invoiceOfficePage .invoiceBookProgressTrack>span{display:block;height:100%;background:var(--inv-orange)}
+.invoiceOfficePage .invoiceBookNavigation,.invoiceOfficePage .invoiceBookPrimary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.invoiceOfficePage .invoiceIconButton{width:40px;height:40px;padding:0;flex:none}
+.invoiceOfficePage .invoiceBookSpread{min-height:0;display:grid;grid-template-columns:minmax(0,55fr) minmax(0,45fr);gap:12px;padding:12px;overflow:hidden}
+.invoiceOfficePage .invoiceBookSpread.pdfFocus{grid-template-columns:minmax(0,70fr) minmax(0,30fr)}
+.invoiceOfficePage .invoiceBookPdf,.invoiceOfficePage .invoiceBookControl{min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);border:1px solid var(--inv-border);border-radius:8px;background:white;overflow:hidden}
+.invoiceOfficePage .invoiceBookPanelHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--inv-border);font-size:14px;min-width:0}
+.invoiceOfficePage .invoiceBookPanelHeader>strong{overflow-wrap:anywhere;min-width:0}
+.invoiceOfficePage .invoiceBookPdf iframe{width:100%;height:100%;border:0;background:#e8e5e1}
+.invoiceOfficePage .invoiceBookControlBody{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px;scrollbar-gutter:stable}
+.invoiceOfficePage .invoiceBookFooter{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 20px;background:white;border-top:1px solid var(--inv-border);min-height:64px}
+.invoiceOfficePage .invoiceBookFooterHint{color:var(--inv-muted);font-size:12px}
+.invoiceOfficePage .invoiceBookPrimary>.button{min-width:180px}
+.invoiceOfficePage .invoiceBookSummary{align-self:center;justify-self:center;max-width:650px;width:calc(100% - 32px);padding:24px;display:grid;gap:16px;text-align:center;border:1px solid var(--inv-border);background:white;border-radius:8px}
+.invoiceOfficePage .invoiceBookSummary>svg{margin:auto;color:var(--inv-green)}
+.invoiceOfficePage .invoiceBookSummary h2,.invoiceOfficePage .invoiceBookSummary p{margin:0}
+.invoiceOfficePage .invoiceBookSummaryGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.invoiceOfficePage .invoiceBookSummaryGrid>div{display:grid;gap:4px;background:var(--inv-bg);padding:12px;border-radius:6px}
+.invoiceOfficePage .invoiceBookSummaryGrid strong{font-size:25px;font-variant-numeric:tabular-nums}
+.invoiceOfficePage .invoiceBookSummary .invoiceBookNavigation{justify-content:center}
+.invoiceOfficePage .invoiceBookNoPdf{padding:16px;color:var(--inv-muted)}
+.invoiceOfficePage .invoiceBook .invoiceReviewHeading,.invoiceOfficePage .invoiceBook .invoiceListHead,.invoiceOfficePage .invoiceBook .invoiceReviewPdfTop .button,.invoiceOfficePage .invoiceBook .invoiceReviewPdfTop .invoiceRecognitionMethod{display:none}
+.invoiceOfficePage .invoiceBook .invoiceReviewSection,.invoiceOfficePage .invoiceBook .invoiceReviewItem,.invoiceOfficePage .invoiceBook .invoiceApprovalCard,.invoiceOfficePage .invoiceBook .invoiceReviewPdf{border:0;box-shadow:none;margin:0;background:transparent;overflow:visible}
+.invoiceOfficePage .invoiceBook .invoiceQueueDetail,.invoiceOfficePage .invoiceBook .invoiceCompactDetails,.invoiceOfficePage .invoiceBook .invoiceReviewPdf{padding:0;gap:12px;background:transparent}
+.invoiceOfficePage .invoiceBook .invoiceQuickFacts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.invoiceOfficePage .invoiceBook .invoiceQuickFacts>div{padding:8px}
+.invoiceOfficePage .invoiceBook .invoiceReviewFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.invoiceOfficePage .invoiceBook .invoiceReviewFields label,.invoiceOfficePage .invoiceBook .invoiceProjectHoursRow label{min-width:0;font-size:12px}
+.invoiceOfficePage .invoiceBook .invoiceProjectHoursRow{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.invoiceOfficePage .invoiceBook .invoiceProjectHoursRow>strong{grid-column:1/-1}
+.invoiceOfficePage .invoiceBook .invoiceCompareCompactGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.invoiceOfficePage .invoiceBook .invoiceCompareCompactProject,.invoiceOfficePage .invoiceBook .invoiceCompareCompactStatus{grid-column:1/-1}
+.invoiceOfficePage .invoiceBook .invoiceApprovalSteps{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.invoiceOfficePage .invoiceBook .invoiceApprovalStep{min-width:0}
+.invoiceOfficePage .invoiceBook .invoiceQueueEmailMeta{font-size:11px}
+.invoiceOfficePage .invoiceBook .invoiceAuditShift,.invoiceOfficePage .invoiceBook .invoiceAuditRow{overflow-wrap:anywhere;min-width:0}
+.invoiceOfficePage .invoiceBook .invoiceReviewFooter{border:0;padding:0;justify-content:flex-start}
+.invoiceOfficePage .invoiceBook .invoiceQuickControls{display:none}
+.invoiceOfficePage .invoiceBook .invoiceApprovalActions{justify-content:flex-start}
+@media(max-width:980px){
+ .invoiceOfficePage{width:calc(100% - 24px)}
+ .invoiceOfficePage .invoiceListHead,.invoiceOfficePage .invoiceReviewItemHeader.invoiceQueueRow,.invoiceOfficePage .invoiceApprovalCompact .invoiceCompactToggle{grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr) 100px minmax(0,1.2fr) 16px;gap:8px;padding:10px 12px}
+ .invoiceOfficePage .invoiceBookSpread{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:8px}
+ .invoiceOfficePage .invoiceBookControlBody{padding:10px}
+}
+@media(max-width:720px){
+ .invoiceOfficePage .invoiceListHead{display:none}
+ .invoiceOfficePage .invoiceReviewItemHeader.invoiceQueueRow,.invoiceOfficePage .invoiceApprovalCompact .invoiceCompactToggle{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 18px;gap:6px 8px}
+ .invoiceOfficePage .invoiceCompactIdentity{grid-column:1;grid-row:1}
+ .invoiceOfficePage .invoiceCompactToggle .invoiceQueueProject{grid-column:1;grid-row:2}
+ .invoiceOfficePage .invoiceCompactAmount{grid-column:2;grid-row:1}
+ .invoiceOfficePage .invoiceCompactFlags{grid-column:2;grid-row:2;justify-content:flex-end}
+ .invoiceOfficePage .invoiceCompactToggle .invoiceCompactChevron{grid-column:3;grid-row:1}
+ .invoiceOfficePage .invoiceQuickFacts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .invoiceOfficePage .invoiceReviewHeading{flex-wrap:wrap}
+ .invoiceOfficePage .invoiceBookHeader{grid-template-columns:auto 1fr auto;gap:6px;padding:8px}
+ .invoiceOfficePage .invoiceBookHeader>.button{font-size:12px;padding:8px}
+ .invoiceOfficePage .invoiceBookSpread,.invoiceOfficePage .invoiceBookSpread.pdfFocus{display:flex;flex-direction:column;overflow:auto;padding:8px;gap:8px}
+ .invoiceOfficePage .invoiceBookPdf{height:55vh;flex:none}
+ .invoiceOfficePage .invoiceBookControl{display:block;flex:none;overflow:visible}
+ .invoiceOfficePage .invoiceBookControlBody{overflow:visible;padding:10px}
+ .invoiceOfficePage .invoiceBookFooter{padding:8px;gap:6px}
+ .invoiceOfficePage .invoiceBookFooterHint{display:none}
+ .invoiceOfficePage .invoiceBookFooter>.invoiceBookNavigation{width:100%;justify-content:flex-end}
+ .invoiceOfficePage .invoiceBookPrimary>.button{min-width:0}
+ .invoiceOfficePage .button,.invoiceOfficePage .input,.invoiceOfficePage .select{min-height:44px}
+ .invoiceOfficePage .invoiceIconButton{width:44px;height:44px}
+ .invoiceOfficePage .invoiceBookProgress{font-size:12px}
+ .invoiceOfficePage .invoiceBookNavigation{gap:5px}
+}

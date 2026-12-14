@@ -4,6 +4,8 @@ import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
 import {processInvoiceMessage} from '@/lib/invoice-pdf-extraction';
 import {INVOICE_SUPPLIER_CATEGORIES} from '@/lib/invoice-suppliers';
+import {loadInvoiceHistory} from '@/lib/invoice-history-server';
+import {historyWarning,historyInvoiceUrl} from '@/lib/invoice-history';
 import {archiveInvoiceEmailWhenReviewed} from '@/lib/invoice-attachment-review';
 
 export const runtime='nodejs';
@@ -120,25 +122,13 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    return NextResponse.json({error:'De leverancier is niet actief of bestaat niet meer.'},{status:409});
   if(!extraction.storage_path.startsWith('incoming/'+id+'/'))
    return NextResponse.json({error:'Ongeldige bestandslocatie.'},{status:400});
-  // An invoice number is unique within the same supplier/crew identity across all projects.
-  // The database also has case-insensitive unique indexes, which handle concurrent requests.
-  const duplicateQuery=admin.from('crew_invoices').select('id,invoice_number,status')
-   .eq(partyType==='crew'?'crew_member_id':'supplier_id',partyType==='crew'?memberId:supplierId)
-   .eq('invoice_number',invoiceNumber).limit(1).maybeSingle();
-  const {data:duplicate,error:duplicateError}=await duplicateQuery;
-  if(duplicateError)return NextResponse.json({error:'De controle op dubbele facturen is niet beschikbaar.'},{status:503});
-  if(duplicate){
-   const view=['approved','rejected'].includes(duplicate.status)?'archive':'open';
-   const existingInvoiceUrl='/planning/crew-invoices?view='+view+'&q='+
-    encodeURIComponent(duplicate.invoice_number)+'&invoice='+encodeURIComponent(duplicate.id)+
-    '#invoice-'+duplicate.id;
-   return NextResponse.json({
-    error:'Factuur '+duplicate.invoice_number+' bestaat al voor deze afzender ('+
-      (duplicate.status==='approved'?'goedgekeurd':duplicate.status==='rejected'?'afgekeurd':'in behandeling')+
-      '). Open de bestaande factuur via de link hieronder.',
-    existingInvoiceUrl
-   },{status:409});
-  }
+  // Number uniqueness still protects against paying the same invoice twice.
+  // Project/amount matches are warnings; do not reject legitimate partial invoices.
+  let history;
+  try{history=await loadInvoiceHistory(admin,{crew_member_id:partyType==='crew'?memberId:null,supplier_id:partyType==='supplier'?supplierId:null,invoice_number:invoiceNumber,total_amount:amount,project_numbers:selectedNumbers});}
+  catch{return NextResponse.json({error:'De controle op eerdere facturen is tijdelijk niet beschikbaar.'},{status:503});}
+  const duplicate=history.find(m=>m.sameNumber);
+  if(duplicate)return NextResponse.json({error:'Factuur '+duplicate.invoiceNumber+' is al geregistreerd voor deze afzender ('+duplicate.status+'). Bekijk de eerdere factuur. Een gecorrigeerde versie met hetzelfde nummer moet gecontroleerd worden vervangen.',existingInvoiceUrl:historyInvoiceUrl(duplicate)},{status:409});
   const {data:invoice,error:insertError}=await admin.from('crew_invoices').insert({
    crew_member_id:partyType==='crew'?memberId:null,
    supplier_id:partyType==='supplier'?supplierId:null,
@@ -163,7 +153,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   try{await archiveInvoiceEmailWhenReviewed(id);}
   catch(error){console.error('Invoice email archive check unavailable',error);}
   return NextResponse.json({ok:true,message:partyType==='crew'?
-   'Bartenderfactuur gekoppeld. De shiftrapportvergelijking verschijnt in het controleoverzicht.':
+   'Bartenderfactuur gekoppeld.'+(history.length?' Let op: '+history.map(historyWarning).join(' | '):' De shiftrapportvergelijking verschijnt in het controleoverzicht.'):
    'Leveranciersfactuur gekoppeld. De controle en dubbele goedkeuring verschijnen in het overzicht.'});
  }
  if(action==='archive'||action==='restore'){

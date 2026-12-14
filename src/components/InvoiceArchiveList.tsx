@@ -55,7 +55,7 @@ export default function InvoiceArchiveList({invoices,emails,comparisons,canManag
     {inv.extraction_id&&<a className="button secondary" href={'/api/crew/admin/invoice-extraction/'+inv.extraction_id+'/pdf'}
       target="_blank" rel="noopener noreferrer">Originele PDF bekijken</a>}
     {canManage&&inv.supplier_id&&!rejected&&<a className="button secondary"
-      href={inv.billing_item_id?'/planning/billing':'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)}>
+      href={inv.billing_item_id?'/planning/billing/'+encodeURIComponent(inv.billing_item_id):'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)}>
       {inv.billing_item_id?'Gekoppeld aan facturatie':'Koppelen aan handmatige factuur'}
     </a>}
     {inv.audit&&inv.audit.lines.length>0&&<div className="invoiceAuditCompact">
