@@ -5,6 +5,7 @@ import {createClient} from '@/lib/supabase/server';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
 import {getInvoiceProcessingSettings,invoiceEmailPattern,uuidPattern} from '@/lib/invoice-processing-settings';
+import {APPROVAL_STATE_FIELDS,hasOwnApproval} from '@/lib/invoice-approval-state';
 import {loadInvoiceHistory} from '@/lib/invoice-history-server';
 import {historyWarning} from '@/lib/invoice-history';
 import {loadCrewInvoiceComparisons} from '@/lib/invoice-comparison-loader';
@@ -39,9 +40,19 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  if(!settings.approver_one||!settings.approver_two||settings.approver_one===settings.approver_two||!invoiceEmailPattern.test(settings.forward_email))
   return NextResponse.json({error:'Stel eerst twee verschillende goedkeurders en een boekhoudadres in bij Factuurverwerking.'},{status:409});
  const {data:invoice,error:loadError}=await admin.from('crew_invoices')
-  .select('id,crew_member_id,supplier_id,cost_category,invoice_number,invoice_date,total_amount,status,document_path,project_numbers,project_lines,approved_first_by,approved_second_by,approval_policy_one,approval_policy_two,forward_to,forward_attempted_at,forwarded_at')
+  .select('id,crew_member_id,supplier_id,cost_category,invoice_number,invoice_date,total_amount,status,document_path,project_numbers,project_lines,approved_first_by,approved_second_by,approval_policy_one,approval_policy_two,forward_to,forward_attempted_at,forwarded_at,forward_error,updated_at')
   .eq('id',id).maybeSingle();
  if(loadError||!invoice)return NextResponse.json({error:'Factuur niet gevonden.'},{status:404});
+ // A replay by the same approver is read-only. Never advance to the second approval or resend.
+ if(hasOwnApproval(invoice,user.id)&&['received','in_review','approved'].includes(invoice.status)){
+  const {data:state,error:stateError}=await admin.from('crew_invoices').select(APPROVAL_STATE_FIELDS).eq('id',id).maybeSingle();
+  if(stateError||!state)return NextResponse.json({error:'Actuele goedkeuringsstatus kon niet worden opgehaald.'},{status:503});
+  if(!hasOwnApproval(state,user.id))return NextResponse.json({error:'De factuurstatus is inmiddels gewijzigd. Vernieuw het overzicht.',approvalState:state},{status:409});
+  const awaitingForward=Boolean(state.approved_second_by&&!state.forwarded_at);
+  return NextResponse.json({ok:!awaitingForward,approvalState:state,alreadyApproved:true,
+   message:state.forwarded_at?'Deze factuur is al goedgekeurd en doorgestuurd.':'Jouw akkoord is al opgeslagen. Wacht op de andere goedkeurder.',
+   ...(awaitingForward?{error:'Jouw akkoord is opgeslagen. De verzending moet nog worden gecontroleerd; er wordt niet opnieuw verstuurd.'}:{})},{status:awaitingForward?409:200});
+ }
  if(invoice.status==='approved')return NextResponse.json({error:'Deze factuur is al goedgekeurd en doorgestuurd.'},{status:409});
  if(!['received','in_review'].includes(invoice.status))
   return NextResponse.json({error:'Deze factuur wacht op een correctie of is niet klaar voor goedkeuring.'},{status:409});
@@ -89,10 +100,10 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    approval_policy_two:settings.approver_two,forward_to:settings.forward_email,
    status:'in_review',updated_at:now
   }).eq('id',id).is('approved_first_by',null).is('approved_second_by',null)
-   .in('status',['received','in_review']).select('id').maybeSingle();
+   .in('status',['received','in_review']).select(APPROVAL_STATE_FIELDS).maybeSingle();
   if(error||!updated)return NextResponse.json({error:'Deze factuur is ondertussen gewijzigd. Vernieuw het scherm.'},{status:409});
   await logEvent(id,user.id,'first_approved','Eerste akkoord, tweede goedkeurder moet nog akkoord geven.'+reviewAudit);
-  return NextResponse.json({ok:true,message:'Eerste goedkeuring vastgelegd. De andere goedkeurder moet nu akkoord geven.'});
+  return NextResponse.json({ok:true,approvalState:updated,message:'Eerste goedkeuring vastgelegd. De andere goedkeurder moet nu akkoord geven.'});
  }
  if(invoice.approved_first_by===user.id)return NextResponse.json({error:'Een factuur moet door twee verschillende accounts worden goedgekeurd.'},{status:403});
  if(!invoice.approval_policy_one||!invoice.approval_policy_two
@@ -144,7 +155,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   approved_second_by:user.id,forward_attempted_at:now,forward_error:null,updated_at:now
  }).eq('id',id).eq('approved_first_by',invoice.approved_first_by)
   .is('approved_second_by',null).is('forward_attempted_at',null)
-  .eq('status','in_review').select('id').maybeSingle();
+  .eq('status','in_review').select(APPROVAL_STATE_FIELDS).maybeSingle();
  if(lockError||!locked)return NextResponse.json({error:'De tweede goedkeuring is al in behandeling.'},{status:409});
  await logEvent(id,user.id,'second_approved','Tweede akkoord; originele PDF wordt doorgestuurd.'+reviewAudit);
  const messageId='<invoice-'+createHash('sha256').update(id).digest('hex').slice(0,28)+'@shakenstyle.com>';
@@ -163,21 +174,21 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    attachments:[{filename,content:attachment,contentType:'application/pdf'},...evidenceAttachments]
   });
   const forwardedAt=new Date().toISOString();
-  const {error:updateError}=await admin.from('crew_invoices').update({
+  const {data:forwarded,error:updateError}=await admin.from('crew_invoices').update({
    status:'approved',forwarded_at:forwardedAt,forward_message_id:receipt.messageId||messageId,
    forward_error:null,updated_at:forwardedAt
-  }).eq('id',id).eq('approved_second_by',user.id).eq('forward_attempted_at',now);
-  if(updateError)throw new Error('SMTP verzending bevestigd, maar de factuurstatus kon niet worden opgeslagen.');
+  }).eq('id',id).eq('approved_second_by',user.id).eq('forward_attempted_at',now).select(APPROVAL_STATE_FIELDS).maybeSingle();
+  if(updateError||!forwarded)throw new Error('SMTP verzending bevestigd, maar de factuurstatus kon niet worden opgeslagen.');
   await logEvent(id,user.id,'forwarded','Originele PDF doorgestuurd na twee goedkeuringen.');
-  return NextResponse.json({ok:true,message:'Tweede goedkeuring voltooid. De PDF is doorgestuurd naar de boekhouding.'});
+  return NextResponse.json({ok:true,approvalState:forwarded,message:'Tweede goedkeuring voltooid. De PDF is doorgestuurd naar de boekhouding.'});
  }catch(error){
   const detail=error instanceof Error?error.message:'Onbekende SMTP-fout';
   console.error('Invoice forwarding needs reconciliation',detail.slice(0,250));
-  await admin.from('crew_invoices').update({
+  const {data:pending}=await admin.from('crew_invoices').update({
    forward_error:'Verzending niet bevestigd; controleer eerst de boekhoudmailbox voordat je opnieuw verstuurt.',
    updated_at:new Date().toISOString()
-  }).eq('id',id).eq('approved_second_by',user.id);
+  }).eq('id',id).eq('approved_second_by',user.id).select(APPROVAL_STATE_FIELDS).maybeSingle();
   await logEvent(id,user.id,'forward_needs_review','SMTP-verzending kon niet betrouwbaar worden bevestigd.');
-  return NextResponse.json({error:'Tweede akkoord is opgeslagen, maar doorsturen kon niet worden bevestigd. Controleer de boekhouding om dubbele verzending te voorkomen.'},{status:502});
+  return NextResponse.json({approvalState:pending||locked,error:'Tweede akkoord is opgeslagen, maar doorsturen kon niet worden bevestigd. Controleer de boekhouding om dubbele verzending te voorkomen.'},{status:502});
  }
 }

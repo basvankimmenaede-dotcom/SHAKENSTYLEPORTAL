@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {mergeApprovalState,hasOwnApproval,type ApprovalState} from '@/lib/invoice-approval-state';
 import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions,InvoiceBookOtherActions} from './InvoiceBook';
 import InvoiceHistoryPanel from './InvoiceHistoryPanel';
 import InvoiceRentmanPlanning from './InvoiceRentmanPlanning';
@@ -13,7 +14,7 @@ import {INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory} from '@/lib/invoi
 
 type Invoice={
  id:string;crew_member_id:string|null;invoice_date?:string|null;history_count?:number;extraction_id:string|null;supplier_id:string|null;billing_item_id:string|null;cost_category:string|null;invoice_number:string;name:string;total_amount:number|null;status:string;
- correction_reason:string|null;created_at:string;approved_first_by:string|null;approved_second_by:string|null;
+ correction_reason:string|null;created_at:string;updated_at:string;approved_first_by:string|null;approved_second_by:string|null;
  project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
  approval_policy_one:string|null;approval_policy_two:string|null;forward_to:string|null;
  forwarded_at:string|null;forward_attempted_at:string|null;forward_error:string|null;
@@ -31,6 +32,8 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  const [reason,setReason]=useState('');
  const [error,setError]=useState('');
  const [saving,setSaving]=useState<string|null>(null);
+ const inFlight=useRef(false);
+ const [savedApprovals,setSavedApprovals]=useState<Record<string,ApprovalState>>({});
  const [notice,setNotice]=useState('');
  const [hiddenIds,setHiddenIds]=useState<Set<string>>(()=>new Set());
  useEffect(()=>{
@@ -68,13 +71,19 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  const names=new Map(approvers.map(a=>[a.id,a.full_name]));
  const ready=Boolean(configuredOne&&configuredTwo&&configuredOne!==configuredTwo&&configuredForwardTo);
  async function post(id:string,url:string,payload:Record<string,unknown>={}){
-  if(!canManage||saving)return;
+  if(!canManage||inFlight.current)return;
+  inFlight.current=true;
   setSaving(id);setError('');setNotice('');
   try{
    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(payload)});
    const contentType=response.headers.get('content-type')||'';
    const result=contentType.includes('application/json')?await response.json():{error:'Er is een serverfout opgetreden. Vernieuw het overzicht.'};
+   if(url.endsWith('/approve')&&result.approvalState?.id===id){
+    const state=result.approvalState as ApprovalState;
+    setSavedApprovals(previous=>({...previous,[id]:state}));
+    if(!response.ok)router.refresh();
+   }
    if(!response.ok&&url.endsWith('/approve')&&response.status===409&&Array.isArray(result.confirmationRequired)&&result.confirmationRequired.length){
     setApprovalConfirm({id,differences:result.confirmationRequired,warnings:Array.isArray(result.warnings)?result.warnings:[]});
     return;
@@ -88,11 +97,11 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    }else router.refresh();
    if(url.endsWith('/approve')||url.endsWith('/reject')||url.endsWith('/request-correction'))book.finish([id],url.endsWith('/approve')?'processed':'correction');
    if(url.endsWith('/project-review')){book.setDirty(false);setEditId(null);}
-  }catch(e){setError(e instanceof Error?e.message:'Actie mislukt.');}
-  finally{setSaving(null);}
+  }catch(e){setError(e instanceof Error?e.message:'Actie mislukt.');if(url.endsWith('/approve'))router.refresh();}
+  finally{inFlight.current=false;setSaving(null);}
  }
- const visibleInvoices=invoices.filter(inv=>!hiddenIds.has(inv.id));
- const bookEligible=visibleInvoices.filter(inv=>canManage&&ready&&[inv.approval_policy_one||configuredOne,inv.approval_policy_two||configuredTwo].includes(currentUserId)&&currentUserId!==inv.approved_first_by&&!inv.approved_second_by&&!inv.forward_attempted_at&&['received','in_review'].includes(inv.status));
+ const visibleInvoices=invoices.filter(inv=>!hiddenIds.has(inv.id)).map(inv=>mergeApprovalState(inv,savedApprovals[inv.id])).filter(inv=>!['approved','rejected'].includes(inv.status));
+ const bookEligible=visibleInvoices.filter(inv=>canManage&&ready&&[inv.approval_policy_one||configuredOne,inv.approval_policy_two||configuredTwo].includes(currentUserId)&&!hasOwnApproval(inv,currentUserId)&&!inv.approved_second_by&&!inv.forward_attempted_at&&['received','in_review'].includes(inv.status));
  const bookCurrent=visibleInvoices.find(inv=>inv.id===book.current);
  const renderedInvoices=book.active?visibleInvoices.filter(inv=>inv.id===book.current):visibleInvoices;
  if(!visibleInvoices.length&&!book.active)return <p className="invoiceQueueEmpty">Geen openstaande facturen</p>;
@@ -104,7 +113,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
   {renderedInvoices.map(inv=>{
    const first=inv.approved_first_by,second=inv.approved_second_by;
    const approverIds=[inv.approval_policy_one||configuredOne,inv.approval_policy_two||configuredTwo];
-   const allowed=canManage&&ready&&approverIds.includes(currentUserId)&&currentUserId!==first&&!second&&!inv.forward_attempted_at
+   const allowed=canManage&&ready&&approverIds.includes(currentUserId)&&!hasOwnApproval(inv,currentUserId)&&!second&&!inv.forward_attempted_at
      &&['received','in_review'].includes(inv.status);
    const canDecline=canDeclineInvoice(inv,currentUserId,canManage,configuredOne,configuredTwo);
    const forwarding=Boolean(second&&!inv.forwarded_at);
@@ -132,7 +141,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
      <span className="invoiceCompactFlags">
       <span className={'invoiceCompactComparison '+(supplierInvoice?'':hasDifferences?'danger':hasWarnings||priorInvoiceExists?'attention':'match')}>{comparisonLabel}</span>
       {Boolean(inv.history_count)&&<span className="invoiceQueueFlag invoiceQueueFlag--warning">Eerder gefactureerd</span>}
-      <span className="invoiceCompactProgress">{second?'2/2 akkoord':first?'1/2 akkoord':'0/2 akkoord'}</span>
+      <span className="invoiceCompactProgress">{hasOwnApproval(inv,currentUserId)?(second?'Jouw akkoord · 2/2':'Jouw akkoord · 1/2'):second?'2/2 akkoord':first?'1/2 akkoord':'0/2 akkoord'}</span>
       {(forwarding||inv.status==='correction_sending'||inv.status==='correction_needed')&&
        <span className="invoiceCompactState">{forwarding?'Verzending controleren':labels[inv.status]}</span>}
      </span>
@@ -169,6 +178,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
        <button className="button secondary" type="button" onClick={()=>setEditId(null)}>Annuleren</button></div>
      </div>}
     <InvoiceHistoryPanel input={{id:inv.id,crew_member_id:inv.crew_member_id,supplier_id:inv.supplier_id,invoice_number:inv.invoice_number,total_amount:inv.total_amount,project_numbers:editId===inv.id&&editValid?editNumbers:inv.project_numbers}} revision={inv.status+'|'+(inv.approved_first_by||'')}/>
+    {hasOwnApproval(inv,currentUserId)&&<div className="invoiceOwnApproval" role="status"><CheckCircle2 size={16}/> Jouw akkoord is opgeslagen.{!second?' Wacht op '+(names.get(approverIds.find(id=>id!==currentUserId)||'')||'de andere goedkeurder')+'.':forwarding?' Verzending controleren.':''}</div>}
     <div className="invoiceApprovalSteps">
      {approverIds.filter(Boolean).map((id,i)=>{
       const completed=first===id||second===id;

@@ -1133,3 +1133,21 @@ test('Project control displays planning, invoice and reports together with detai
  assert.match(approval,/comparison=\{editId===inv.id\?undefined:review\}/);assert.match(approval,/approvalReview\.differences/);
  assert.match(history,/invoiceHistoryPanelClear/);
 });
+
+const {mergeApprovalState,hasOwnApproval}=loadTypeScriptModule('src/lib/invoice-approval-state.ts');
+test('Persisted first approval immediately wins over stale list; newer corrections remain authoritative',()=>{
+ const row={id:'a',status:'received',updated_at:'2026-01-01T10:00:00Z',approved_first_by:null,approved_second_by:null,approval_policy_one:null,approval_policy_two:null,forward_attempted_at:null,forwarded_at:null,forward_error:null,name:'Example'};
+ const saved={...row,status:'in_review',updated_at:'2026-01-01T10:01:00Z',approved_first_by:'a1',approval_policy_one:'a1',approval_policy_two:'a2'};
+ const merged=mergeApprovalState(row,saved);
+ assert.equal(merged.status,'in_review');assert.equal(hasOwnApproval(merged,'a1'),true);assert.equal(hasOwnApproval(merged,'a2'),false);
+ assert.equal(hasOwnApproval(mergeApprovalState({...row,status:'correction_needed',updated_at:'2026-01-01T10:02:00Z'},saved),'a1'),false);
+ assert.equal(mergeApprovalState(row,{...saved,id:'other'}),row);
+});
+test('Approval API returns persisted state and a replay is read-only before the sending path',()=>{
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/approve/route.ts'),'utf8');
+ const ui=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
+ assert.match(api,/approvalState:updated/);assert.match(api,/approvalState:forwarded/);
+ assert.ok(api.indexOf('if(hasOwnApproval(invoice,user.id)')<api.indexOf("const {data:updated,error}"));
+ assert.match(ui,/mergeApprovalState\(inv,savedApprovals\[inv.id\]\)/);
+ assert.match(ui,/!hasOwnApproval\(inv,currentUserId\)/);assert.match(ui,/if\(!canManage\|\|inFlight.current\)return/);
+});
