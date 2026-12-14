@@ -48,11 +48,12 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const canManage=session.profile.role==='admin'||permissionAtLeast(session.permissionLevel,'manage');
  const query=await searchParams;
  const targetId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query.invoice||'')?query.invoice||'':'';
- const view:InvoiceTab=query.view==='archive'?'archive':query.view==='differences'?'differences':query.view==='approve'||targetId?'approve':'open';
+ let view:InvoiceTab=query.view==='archive'?'archive':query.view==='differences'?'differences':query.view==='approve'||targetId?'approve':'open';
  const page=Math.max(1,Math.min(200,Number.parseInt(query.page||'1',10)||1));
  const inboxPage=Math.max(1,Math.min(200,Number.parseInt(query.inboxPage||'1',10)||1));
  const search=(query.q||'').replace(/[^\p{L}\p{N}\s._-]/gu,'').trim().slice(0,65);
  const db=createAdminClient();
+ if(targetId){const {data:target,error}=await db.from('crew_invoices').select('status').eq('id',targetId).maybeSingle();if(error)throw new Error('Factuurlink kon niet worden gecontroleerd.');if(target)view=['approved','rejected'].includes(target.status)?'archive':'approve';}
  const [config,approvers,membersResult,suppliersResult,imapResult,openCount,archiveCount,inboxCount]=await Promise.all([
   getInvoiceProcessingSettings(),listEligibleApprovers(),
   db.from('crew_portal_members').select('id,full_name,email,rentman_email,login_email_override,company_name,company_alias,invoice_email,portal_deleted'),
@@ -199,7 +200,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  if(previouslyRegistered.error)throw new Error('Controle op bestaande facturen kon niet worden geladen.');
  const registeredInvoices=previouslyRegistered.data||[];
  const extractRows=(openPdfs.data||[]).map(e=>{
-  const {text_preview:text,...safe}=e;
+  const {text_preview:_text,...safe}=e;
   const audit=auditMap.get(e.id)||null;
   if(e.linked_invoice_id)return safe;
   const auditedGross=audit?.verifiedTotal&&audit.gross!==null?audit.gross:null;
@@ -257,6 +258,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
    <button className="button secondary" type="submit">Zoeken</button>
    {search&&<Link className="button secondary" href={'/planning/crew-invoices?view='+view}>Wissen</Link>}
   </form>
+  {targetId&&<div className="invoiceListToolbar"><Link className="button secondary" href={'/planning/crew-invoices?view='+view}>Alle facturen bekijken</Link></div>}
   <details className="invoiceOfficeTools">
    <summary>Handmatig toevoegen</summary>
    <div className="invoiceManualActions"><InvoiceSupplierQuickAdd canManage={canManage}/><InvoiceManualSupplierAdd suppliers={suppliers} canManage={canManage}/></div>

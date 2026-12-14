@@ -145,7 +145,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
     for(const row of previous||[]){
      if(!row.document_path)continue;
      const {data:oldFile,error:oldError}=await admin.storage.from('incoming-invoices').download(row.document_path);
-     if(oldError||!oldFile)return NextResponse.json({error:'Eerdere PDF kon niet worden gecontroleerd. Bekijk de historie voordat je koppelt.',existingInvoiceUrl:historyInvoiceUrl(row)},{status:503});
+     if(oldError||!oldFile){if(sameNumbers.some(m=>m.id===row.id))return NextResponse.json({error:'Eerdere PDF kon niet worden gecontroleerd. Bekijk de historie voordat je de correctie koppelt.',existingInvoiceUrl:historyInvoiceUrl(row)},{status:503});continue;}
      if(createHash('sha256').update(Buffer.from(await oldFile.arrayBuffer())).digest('hex')===hash)return NextResponse.json({error:'Dit PDF-bestand is exact hetzelfde als een eerder geregistreerde factuur. Bekijk de eerdere factuur; registreer een daadwerkelijk gewijzigde PDF voor een correctie.',existingInvoiceUrl:historyInvoiceUrl(row)},{status:409});
     }
    }

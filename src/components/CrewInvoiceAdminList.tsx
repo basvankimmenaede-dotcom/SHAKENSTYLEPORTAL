@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import {useEffect,useState} from 'react';
-import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions} from './InvoiceBook';
+import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions,InvoiceBookOtherActions} from './InvoiceBook';
 import InvoiceHistoryPanel from './InvoiceHistoryPanel';
 import {useRouter} from 'next/navigation';
 import {CheckCircle2,Clock3,MailCheck,AlertTriangle,ChevronDown} from 'lucide-react';
@@ -185,12 +185,12 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       </div>
     </div>}
     <div className="invoiceApprovalActions">
-     {!book.active&&inv.extraction_id&&<button className="button secondary" type="button" onClick={()=>setPreview({id:inv.extraction_id!,number:inv.invoice_number})}>PDF bekijken</button>}
+     <InvoiceBookOtherActions bookMode={book.active}>{!book.active&&inv.extraction_id&&<button className="button secondary" type="button" onClick={()=>setPreview({id:inv.extraction_id!,number:inv.invoice_number})}>PDF bekijken</button>}
      {canEdit&&editId!==inv.id&&<button className="button secondary" type="button" onClick={()=>startEdit(inv)}>Gegevens aanpassen</button>}
      {supplierInvoice&&canManage&&<Link className="button secondary"
       href={inv.billing_item_id?'/planning/billing/'+encodeURIComponent(inv.billing_item_id):'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)} target="_blank" rel="noopener noreferrer">
       {inv.billing_item_id?'Gekoppeld aan facturatie':'Koppelen aan handmatige factuur'}
-     </Link>}
+     </Link>}</InvoiceBookOtherActions>
      <InvoiceBookActions bookMode={book.active}>{allowed&&<button className="button orange" type="button" disabled={Boolean(saving)||editId===inv.id}
       onClick={()=>{
        if(hasDifferences){setError('');setApprovalConfirm({id:inv.id,differences:approvalReview.differences,warnings:approvalReview.warnings});}
@@ -202,7 +202,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
       <span className="invoiceApprovalInlineReason" title="Niet toegestaan met deze rechten of factuurstatus.">
        Afkeuren niet toegestaan met deze rechten of status
       </span>}
-     {canDecline&&<div className="invoiceDeclineActions">
+     <InvoiceBookOtherActions bookMode={book.active}>{canDecline&&<div className="invoiceDeclineActions">
       {selected===inv.id
        ?<button className="button secondary" type="button" disabled={Boolean(saving)}
          onClick={()=>{setSelected(null);setReason('');setError('')}}>Annuleren</button>
@@ -212,7 +212,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
         {!supplierInvoice&&<button className="button secondary" type="button" disabled={Boolean(saving)}
          onClick={()=>{setSelected(inv.id);setDecision('correct');setReason('');setError('')}}>Correctie aanvragen</button>}
        </>}
-      </div>}
+      </div>}</InvoiceBookOtherActions>
     </div>
     {allowed&&approvalConfirm?.id===inv.id&&<div className="invoiceDecisionOverlay" role="dialog" aria-modal="true" aria-label={'Afwijkingen bevestigen: '+inv.invoice_number}>
      <div className="invoiceApprovalCorrection">

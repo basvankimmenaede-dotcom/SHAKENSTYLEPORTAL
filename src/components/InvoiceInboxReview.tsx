@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions} from './InvoiceBook';
+import {useInvoiceBook,InvoiceBookFrame,InvoiceBookStart,InvoiceBookActions,InvoiceBookOtherActions} from './InvoiceBook';
 import InvoiceHistoryPanel from './InvoiceHistoryPanel';
 import type {InvoiceHistoryMatch} from '@/lib/invoice-history';
 import {useRouter} from 'next/navigation';
@@ -249,10 +249,10 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
    {!linked&&canManage&&canReplace&&<label className="invoiceCorrectionConfirm"><input type="checkbox" checked={replacementConfirmed} onChange={e=>setReplacementConfirmed(e.target.checked)}/><span>Dit is een gecorrigeerde PDF met hetzelfde factuurnummer. Bewaar de eerder afgekeurde versie in het archief en registreer deze nieuwe versie.</span></label>}
    <div className="invoiceReviewFooter">
     <span>{linked?'Deze factuur is gekoppeld.':partyType==='supplier'?'Controleer de gegevens met de originele PDF. Projectkoppeling is optioneel.':'Controleer de herkende gegevens met de PDF. Je moet de koppeling altijd zelf bevestigen.'}</span>
-    {!linked&&canManage&&<button className="button secondary" type="button" disabled={busy} onClick={()=>{
+    <InvoiceBookOtherActions bookMode={bookMode}>{!linked&&canManage&&<button className="button secondary" type="button" disabled={busy} onClick={()=>{
       if(window.confirm('Deze PDF opnieuw herkennen? Nog niet gekoppelde invoervelden worden opnieuw gevuld.'))
        void run(item.message_id,{action:'extract'});
-    }}>Opnieuw herkennen</button>}
+    }}>Opnieuw herkennen</button>}</InvoiceBookOtherActions>
     <InvoiceBookActions bookMode={bookMode}>{!linked&&canManage&&<button className="button orange" type="button"
       disabled={busy||(canReplace&&!replacementConfirmed)||(partyType==='crew'?!memberId:!supplierId)||!projectFormatValid||!invoiceNumber.trim()||totalAmount.trim()===''||!Number.isFinite(Number(totalAmount))}
       onClick={()=>run(item.message_id,{action:'link',extractionId:item.id,partyType,memberId,supplierId,replaceRejected:canReplace&&replacementConfirmed,costCategory:category,invoiceNumber:invoiceNumber.trim(),invoiceDate,totalAmount:Number(totalAmount),
@@ -265,9 +265,9 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       <Link2 size={15}/> {bookMode?'Koppelen & volgende':partyType==='crew'?'Koppelen aan bartender':'Koppelen aan leverancier'}</button>}</InvoiceBookActions>
    </div>
   </>}
-  {!linked&&<details className="invoiceQueueMore"><summary>Andere actie: bonnetje of duplicaat</summary>
+  <InvoiceBookOtherActions bookMode={bookMode}>{!linked&&<details className="invoiceQueueMore"><summary>Andere actie: bonnetje of duplicaat</summary>
    <InvoiceAttachmentDecision item={item} review={null} linkedOptions={linkedOptions} canManage={canManage} run={run} busy={busy}/>
-  </details>}
+  </details>}</InvoiceBookOtherActions>
  </div>;
 }
 export default function InvoiceInboxReview({emails,extractions,reviews,members,suppliers,canManage}:{
@@ -313,6 +313,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
     setArchiveTarget(null);setArchiveReason('');
     setHiddenEmailIds(previous=>new Set(previous).add(sourceEmailId));
    }else router.refresh();
+   if(payload.action==='extract'||payload.action==='prepare')book.setDirty(false);
    if(payload.action==='link'||payload.action==='classify'||payload.action==='archive'){
     const keys=payload.action==='archive'?book.keys.filter(k=>k.startsWith(sourceEmailId+':')):[sourceEmailId+':'+(extractions.find(x=>x.id===(payload.action==='link'?payload.extractionId:id))?.attachment_index??-1)];
     book.finish(keys);
@@ -431,11 +432,11 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
          {index>=0&&<button type="button" className="button secondary" onClick={()=>openPdf(mail.id,index,filename)}>PDF bekijken</button>}
          {canManage&&index>=0&&<button type="button" className="button secondary" disabled={Boolean(busy)}
           onClick={()=>run(mail.id,{action:'prepare',attachmentIndex:index})}>Handmatig invullen</button>}
-         {canManage&&<button type="button" className="button orange" disabled={Boolean(busy)}
-          onClick={()=>run(mail.id,{action:'extract'})}><RefreshCw size={14}/> Automatisch herkennen</button>}
+         <InvoiceBookActions bookMode={book.active}>{canManage&&<button type="button" className="button orange" disabled={Boolean(busy)}
+          onClick={()=>run(mail.id,{action:'extract'})}><RefreshCw size={14}/> Automatisch herkennen</button>}</InvoiceBookActions>
         </div>
        </div>}
-      {canManage&&<details className="invoiceQueueMore invoiceQueueEmailMore">
+      <InvoiceBookOtherActions bookMode={book.active}>{canManage&&<details className="invoiceQueueMore invoiceQueueEmailMore">
        <summary>E-mail archiveren{mail.attachments?.length>1?' (alle bijlagen)':''}</summary>
        <div className="invoiceEmailArchiveAction">
         {archiveTarget===mail.id?
@@ -461,7 +462,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
           }}>E-mail archiveren</button>}
         {mail.attachments?.length>1&&<small>Let op: deze actie verplaatst alle bijlagen van de e-mail.</small>}
        </div>
-      </details>}
+      </details>}</InvoiceBookOtherActions>
      </div>}
     </article>;
    })}</div>}

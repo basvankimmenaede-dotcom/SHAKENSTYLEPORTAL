@@ -1085,3 +1085,11 @@ test('Explicit KOR invoice checks dated labor, parking and zero VAT without gues
  assert.equal(x.verifiedTotal,true);assert.equal(x.workHours,13);assert.equal(x.expenses,24.5);assert.equal(x.vat,0);assert.equal(x.gross,375.5);
  assert.equal(auditInvoiceText(text.split('\n').slice(0,-1).join('\n'),['11121'],375.5).verifiedTotal,false);
 });
+
+test('The book contains one fixed menu for secondary actions and preserves protected direct invoice links',()=>{
+ const book=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceBook.tsx'),'utf8');
+ const page=fs.readFileSync(path.join(__dirname,'../src/app/planning/crew-invoices/page.tsx'),'utf8');
+ const css=fs.readFileSync(path.join(__dirname,'../src/app/planning/crew-invoices/invoice-office.css'),'utf8');
+ assert.match(book,/invoiceBookOtherMenu/);assert.match(book,/createPortal/);assert.match(page,/if\(targetId\).*select\('status'\)/);
+ assert.match(css,/min-height:40px!important/);assert.match(css,/min-height:44px!important/);
+});

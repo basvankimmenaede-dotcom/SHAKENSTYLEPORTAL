@@ -137,3 +137,29 @@
 .invoiceOfficePage .invoiceCorrectionConfirm input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:var(--inv-orange)}
 @media(max-width:980px){.invoiceOfficePage .invoiceArchiveEntry summary{grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr) 100px minmax(0,1.2fr) 16px;gap:8px;padding:10px 12px}.invoiceOfficePage .invoiceArchiveEntry summary>span:nth-child(3){display:block}}
 @media(max-width:720px){.invoiceOfficePage .invoiceArchiveEntry summary{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 18px;gap:6px 8px}.invoiceOfficePage .invoiceArchiveFile{grid-column:1;grid-row:1}.invoiceOfficePage .invoiceArchiveEntry .invoiceQueueProject{grid-column:1;grid-row:2}.invoiceOfficePage .invoiceArchiveEntry .invoiceQueuePrice{grid-column:2;grid-row:1}.invoiceOfficePage .invoiceArchiveEntry summary>span:nth-child(4){display:flex;grid-column:2;grid-row:2;justify-content:flex-end}.invoiceOfficePage .invoiceArchiveEntry summary>span:last-child{grid-column:3;grid-row:1}}
+
+/* Consistent control dimensions override legacy per-component sizing in this module only. */
+.invoiceOfficePage .button,.invoiceOfficePage .input,.invoiceOfficePage .select,.invoiceOfficePage .invoiceBookOtherMenu>summary.button{min-height:40px!important;font-size:13px!important;line-height:1.3!important;padding:9px 13px!important;border-radius:6px!important;box-shadow:none!important;transform:none!important}
+.invoiceOfficePage .button.invoiceIconButton{height:40px;width:40px;min-width:40px;padding:0!important;flex-shrink:0}
+.invoiceOfficePage .invoiceBookFooterLeft{display:flex;align-items:center;gap:12px;min-width:0}
+.invoiceOfficePage .invoiceBookOtherMenu{position:relative;flex:none}
+.invoiceOfficePage .invoiceBookOtherMenu>summary{list-style:none;cursor:pointer}
+.invoiceOfficePage .invoiceBookOtherMenu>summary::-webkit-details-marker{display:none}
+.invoiceOfficePage .invoiceBookOtherContent{position:absolute;bottom:calc(100% + 10px);left:0;z-index:12;display:grid;gap:10px;width:min(470px,calc(100vw - 28px));max-height:58vh;overflow:auto;background:white;border:1px solid var(--inv-border);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.13);padding:12px}
+.invoiceOfficePage .invoiceBookOtherContent .invoiceQueueMore{margin:0;padding:8px 0 0}
+.invoiceOfficePage .invoiceBookOtherContent>.button{justify-content:flex-start}
+.invoiceOfficePage .invoiceBookOtherContent .invoiceDeclineActions{display:flex;gap:8px;flex-wrap:wrap}
+.invoiceOfficePage .invoiceBookOtherContent .invoiceReviewHint{font-size:12px}
+.invoiceOfficePage .invoiceBookOtherContent .invoiceEmailArchiveAction{min-width:0;max-width:100%}
+.invoiceOfficePage .invoiceBookOtherContent:empty:after{content:'Geen aanvullende acties voor deze factuur.';font-size:12px;color:var(--inv-muted)}
+.invoiceOfficePage .invoiceBook:focus{outline:none}
+@media(max-width:720px){
+ .invoiceOfficePage .button,.invoiceOfficePage .input,.invoiceOfficePage .select,.invoiceOfficePage .invoiceBookOtherMenu>summary.button{min-height:44px!important}
+ .invoiceOfficePage .button.invoiceIconButton{width:44px;height:44px;min-width:44px}
+ .invoiceOfficePage .invoiceBookFooter{flex-wrap:wrap}
+ .invoiceOfficePage .invoiceBookFooter>.invoiceBookNavigation{width:auto;flex:1;justify-content:flex-end}
+ .invoiceOfficePage .invoiceBookFooterLeft{flex:none}
+ .invoiceOfficePage .invoiceBookFooter .button{font-size:12px!important;padding:8px 10px!important}
+ .invoiceOfficePage .invoiceBookFooter .invoiceBookPrimary .button{white-space:normal}
+ .invoiceOfficePage .invoiceBookOtherMenu>summary{font-size:12px!important}
+}
