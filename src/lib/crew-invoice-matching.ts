@@ -20,6 +20,9 @@ const companyKey=(value:string|null|undefined)=>(value||'').normalize('NFKD').re
 const mailKey=(value:string|null|undefined)=>(value||'').trim().toLowerCase();
 export function findCrewInvoiceMatch(input:CrewMatchInput,members:CrewMatchMember[]):CrewMatchResult{
  const company=companyKey(input.supplierName),supplierEmail=mailKey(input.supplierEmail);
+ // A supplier heading can contain the legal name and a separately registered trade name.
+ // Only compare entire delimited segments, never arbitrary substrings of a short name.
+ const supplierCompanyKeys=new Set([company,...String(input.supplierName||'').split(/\s+[-–—|]\s+/).map(companyKey)].filter(Boolean));
  const historical=new Set(input.historicalMemberIds||[]),planned=new Set(input.plannedMemberIds||[]);
  const names=issuerNames(input.documentText||'');
  const sender=mailKey(input.senderEmail);
@@ -30,7 +33,7 @@ export function findCrewInvoiceMatch(input:CrewMatchInput,members:CrewMatchMembe
  type Candidate={id:string;score:number;company:boolean;companyFromText:boolean;personName:boolean;invoiceEmail:boolean;supplierAccountEmail:boolean;pdfEmail:boolean;issuerPerson:boolean;history:boolean;planned:boolean;sender:boolean};
  const candidates:Candidate[]=[];
  for(const m of members){
-  const sameCompany=Boolean(company)&&[m.company_name,m.company_alias].some(n=>Boolean(companyKey(n))&&companyKey(n)===company);
+  const sameCompany=[m.company_name,m.company_alias].some(n=>supplierCompanyKeys.has(companyKey(n)));
   const companyFromText=!sameCompany&&[m.company_name,m.company_alias].some(n=>companyKey(n).length>=7&&headerKey.includes(companyKey(n)));
   // A full name at the start of the PDF's *supplier* name is a tentative match.
   // Never search recipient/header text for people's names (it may contain SHAKENSTYLE staff).

@@ -73,6 +73,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
   .replace(/Voorgestelde match:.*?Bevestig de koppeling na controle van de PDF\./gi,'').trim();
  const crewName=members.find(m=>m.id===memberId)?.full_name||'Nog niet gekoppeld';
  const sameSuggestedMember=Boolean(memberId)&&memberId===item.suggested_crew_member_id;
+ const crewNotRecognized=!linked&&partyType==='crew'&&!members.some(m=>m.id===item.suggested_crew_member_id);
  const vendorName=suppliers.find(s=>s.id===supplierId)?.company_name||item.supplier_name||'Nog niet gekozen';
  const numericHours=projectNumbers.map(n=>projectLines[n]?.work_hours).filter(v=>v!==undefined&&v!=='');
  const knownHours=numericHours.length===projectNumbers.length&&projectNumbers.length>0;
@@ -130,14 +131,16 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       <strong>{totalAmount!==''&&Number.isFinite(Number(totalAmount))?Number(totalAmount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}):'Niet herkend'}</strong>
       <small>{amountTone==='success'?'✓ PDF-bedrag klopt':amountTone==='danger'?'✕ Bedragen verschillen':'! Nog te controleren'}</small>
      </div>
-     <div><small>{partyType==='crew'?'Bartender':'Leverancier'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong>
+     <div className={crewNotRecognized?'invoiceQuickCrewMissing':''}><small>{partyType==='crew'?'Bartender':'Leverancier'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong>
+      {crewNotRecognized&&<small>✕ Niet automatisch herkend</small>}
       {partyType==='crew'&&!memberId&&item.supplier_name&&<small>Op PDF: {item.supplier_name}</small>}</div>
     </div>
     <div className="invoiceQuickProject">
      <span><strong>Project</strong> {projectNumbers.length?projectNumbers.map(n=>'#'+n).join(' · '):'Niet herkend'}</span>
      {partyType==='crew'&&<span><strong>Werkuren</strong> {totalWork===null?'Niet herkend':totalWork.toLocaleString('nl-NL')+' u'}</span>}
-     {partyType==='crew'&&<span className={'invoiceQuickMatch '+(sameSuggestedMember&&item.match_strength==='strong'?'verified':'')}>{sameSuggestedMember?(item.match_strength==='strong'?'Sterke match':item.match_strength==='possible'?'Mogelijke match':'Controleer koppeling'):(memberId?'Handmatig gekozen':'Nog te koppelen')}</span>}
+     {partyType==='crew'&&<span className={'invoiceQuickMatch '+(crewNotRecognized&&!memberId?'danger':sameSuggestedMember&&item.match_strength==='strong'?'verified':'')}>{sameSuggestedMember?(item.match_strength==='strong'?'Sterke match':item.match_strength==='possible'?'Mogelijke match':'Controleer koppeling'):(memberId?'Handmatig gekozen':'Bartender niet herkend')}</span>}
     </div>
+    {crewNotRecognized&&canManage&&<p className="invoiceQuickNote">Leg de naam op de factuur en de handelsnaam vast bij het juiste profiel in <Link href="/admin/users/crew" target="_blank" rel="noopener noreferrer">Crewadministratie</Link>. Kies daarna Opnieuw herkennen.</p>}
     {conciseNote&&<p className="invoiceQuickNote" title={conciseNote}>{conciseNote}</p>}
     <div className="invoiceQuickControls">
      <span>{linked?'Factuur gekoppeld':'Controleer de PDF en bevestig de koppeling.'}</span>
@@ -342,6 +345,8 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
      ?members.find(m=>m.id===item.suggested_crew_member_id)?.full_name
      :null;
     const name=displayName||item?.supplier_name||mail.subject||filename;
+    const knownSupplier=Boolean(item?.supplier_name&&suppliers.some(s=>s.company_name.toLowerCase()===String(item.supplier_name||'').trim().toLowerCase()));
+    const crewNotRecognized=Boolean(item&&!displayName&&!knownSupplier&&item.status!=='linked'&&item.status!=='failed');
     const projects=(item?.project_numbers||[]).map(n=>'#'+n).join(' · ');
     const audit=item?.audit;
     const amountMismatch=Boolean(audit?.gross!==null&&audit?.gross!==undefined
@@ -379,6 +384,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
         item?.status==='failed'?<span className="invoiceQueueFlag invoiceQueueFlag--danger">PDF mislukt</span>:
         !item?<span className="invoiceQueueFlag invoiceQueueFlag--warning">Nog uitlezen</span>:
         <>
+         {crewNotRecognized&&<span className="invoiceQueueFlag invoiceQueueFlag--danger">Bartender niet herkend</span>}
          <span className={'invoiceQueueFlag invoiceQueueFlag--'+financialTone}>{financialLabel}</span>
          <span className={'invoiceQueueFlag invoiceQueueFlag--'+shiftTone}>{shiftLabel}</span>
         </>}

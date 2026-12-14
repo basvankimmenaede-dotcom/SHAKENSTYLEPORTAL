@@ -6962,6 +6962,9 @@ table td{font-size:12px}
 .invoiceQuickProject>span>strong{font-weight:730}
 .invoiceQuickMatch{color:#a46b31;font-weight:700}
 .invoiceQuickMatch.verified{color:#307b4d}
+.invoiceQuickMatch.danger{color:#ad3024}
+.invoiceQuickFacts>div.invoiceQuickCrewMissing{background:#fff0ed;border:1px solid #edbbae;border-radius:8px;padding:7px 10px;margin:-7px -10px;overflow-wrap:anywhere}
+.invoiceQuickCrewMissing strong,.invoiceQuickCrewMissing small{color:#ad3024}
 .invoiceQuickNote{font-size:11px;line-height:1.45;color:#90663a;margin:0;white-space:normal}
 .invoiceQuickControls{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
 .invoiceQuickControls>span{font-size:11px;color:#877d73}
