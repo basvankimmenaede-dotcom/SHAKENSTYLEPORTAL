@@ -123,7 +123,8 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
  const netInline=subtotalRow?prices(subtotalRow).slice(-1)[0]??null:null;
  const grossRow=rows.find(x=>/^(?:totaal(?:bedrag)?\s*(?:incl\.?\s*(?:btw)?|te\s*betalen)|totaal\s*€|total\s*(?:due|incl))/i.test(x));
  const gross=grossRow?prices(grossRow).slice(-1)[0]??null:null; // never trust a form value as missing PDF evidence
- const vatRows=rows.filter(x=>/^(?:\d{1,2}%\s*btw|btw\s*(?:hoog|laag)|totaal\s*btw|btw\s*\(?\d{1,2}%\)?)/i.test(x));
+ const subtotalIndex=subtotalRow?rows.indexOf(subtotalRow):-1;
+ const vatRows=rows.filter((x,i)=>i>subtotalIndex&&/^(?:\d{1,2}%\s*btw|btw\s*(?:hoog|laag)|totaal\s*btw|btw\s*\(?\d{1,2}%\)?)/i.test(x));
  // Some PDFs emit all total labels, then their corresponding amount cells.
  let net=netInline;
  let vat=vatRows.length&&vatRows.every(row=>prices(row).length>0)?round(vatRows.reduce((sum,row)=>sum+prices(row).slice(-1)[0],0)):null;

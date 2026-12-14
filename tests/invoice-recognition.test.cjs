@@ -940,7 +940,6 @@ test('Compact invoice rows preserve amount and shift error color distinctions',(
 });
 
 const identity=loadTypeScriptModule('src/lib/invoice-identity.ts');
-const aiReader=loadTypeScriptModule('src/lib/invoice-ai-reading.ts');
 const exampleV2=[
  'Examplebar Examplebar','A.B. Jansen','Voorbeeldweg 15','1025DE Amsterdam','KVK: 12345678','BTW: NL001234567B01','Bank: NL12 TEST 0123 4567 89',
  'SHAKENSTYLE B.V.','T.a.v. Office Employee','Factuur','Factuurnummer: 2026001 Factuurdatum: 11-12-2026','Vervaldatum: 11-01-2027',
@@ -968,13 +967,15 @@ test('Learn from approved historical invoice identifiers, not a company alias',(
  const result=findCrewInvoiceMatch({supplierName:'Other trading name',supplierEmail:null,detectedEmails:[],historicalMemberIds:['a']},[personV2]);
  assert.equal(result.strength,'strong');assert.equal(result.suggestedCrewMemberId,'a');
 });
-test('AI sees financial lines, not supplier banking or legal IDs',()=>{
- const text=aiReader.minimizedInvoiceText(exampleV2);
- assert.match(text,/11002/);assert.doesNotMatch(text,/0123 4567 89|NL001234567B01|12345678|Voorbeeldweg/);
+test('Local recognition checks the complete split-table invoice total',()=>{
+ const audit=auditInvoiceText(exampleV2,['11002','11088'],438.62);
+ assert.equal(audit.net,362.5);assert.equal(audit.vat,76.12);
+ assert.equal(audit.workHours,14.5);assert.equal(audit.verifiedTotal,true);
 });
-test('AI cannot invent a project row absent from source',()=>{
- const fields=recognizeInvoiceText(exampleV2,'invoice.pdf');
- const projects={numbers:['11002'],notes:[],lines:[{project_number:'11002',work_hours:null,hourly_rate:null,travel_hours:null,expenses_amount:null,source:'pdf_text',evidence:null}]};
- const result=aiReader.applyAiClaims({rows:[{project_number:'11002',hours:9,rate:25,net:225,quote:'11002 9 uur €25 €225'}]},exampleV2,fields,projects);
- assert.equal(result.changed,0);assert.equal(projects.lines[0].work_hours,null);
+test('Invoice processor does not depend on paid AI and upgrades unreviewed PDFs once',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../src/lib/invoice-pdf-extraction.ts'),'utf8');
+ assert.doesNotMatch(source,/readInvoiceWithAi|AI_GATEWAY|OPENAI_API_KEY/);
+ assert.match(source,/recognition_version/);
+ assert.match(source,/!e.reviewed_at/);
+ assert.match(source,/existing\?\.status==='linked'/);
 });
