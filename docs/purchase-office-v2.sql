@@ -93,7 +93,7 @@ create trigger sync_invoice_project_links after insert or update of project_numb
 -- Archive categorization is administrative only and atomic with its history event.
 alter table public.invoice_approval_audit drop constraint invoice_approval_audit_action_check;
 alter table public.invoice_approval_audit add constraint invoice_approval_audit_action_check check(action in ('first_approved','second_approved','forwarded','forward_needs_review','project_review_updated','rejected','correction_requested','classification_updated'));
-create or replace function public.classify_archived_invoice(p_invoice_id uuid,p_category_code text,p_expected_code text,p_actor uuid) returns boolean language plpgsql security invoker set search_path = '' as $
+create or replace function public.classify_archived_invoice(p_invoice_id uuid,p_category_code text,p_expected_code text,p_actor uuid) returns boolean language plpgsql security invoker set search_path = '' as $$
 declare previous_label text; next_label text; changed integer;
 begin
  select label into next_label from public.invoice_cost_categories where code=p_category_code and active;
@@ -107,7 +107,7 @@ begin
  insert into public.invoice_approval_audit(invoice_id,actor_id,action,description) values
  (p_invoice_id,p_actor,'classification_updated','Administratieve categorie: '||coalesce(previous_label,'Onbekend')||' → '||next_label||'. Originele factuur, bedrag, projectkoppeling en goedkeuringen ongewijzigd.');
  return true;
-end $;
+end $$;
 revoke all on function public.classify_archived_invoice(uuid,text,text,uuid) from public,anon,authenticated;
 grant execute on function public.classify_archived_invoice(uuid,text,text,uuid) to service_role;
 -- Existing categories and amounts are not rewritten. Read legacy fields as fallback.

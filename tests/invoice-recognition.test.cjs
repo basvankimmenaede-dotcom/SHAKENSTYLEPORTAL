@@ -1030,7 +1030,7 @@ test('Saved short trade name recognizes a delimited supplier heading despite a d
 test('Unrecognized bartender is marked red in both incoming invoice overview and details',()=>{
  const ui=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceInboxReview.tsx'),'utf8');
  const css=fs.readFileSync(path.join(__dirname,'../src/app/globals.css'),'utf8');
- assert.match(ui,/crewNotRecognized&&<span className="invoiceQueueFlag invoiceQueueFlag--danger">Bartender niet herkend/);
+ assert.match(ui,/crewNotRecognized&&<span className="invoiceQueueFlag invoiceQueueFlag--danger">Afzender controleren/);
  assert.match(ui,/invoiceQuickCrewMissing/);
  assert.match(ui,/!displayName&&!knownSupplier/);
  assert.match(css,/\.invoiceQuickCrewMissing strong/);
