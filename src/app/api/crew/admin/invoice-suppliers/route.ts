@@ -22,7 +22,7 @@ export async function POST(request:NextRequest){
   const val=(key:string,max:number)=>typeof body[key]==='string'?body[key].trim().slice(0,max):'';
   const name=val('companyName',160).replace(/\s+/g,' '),contact=val('contactEmail',254).toLowerCase(),invoiceEmail=val('invoiceEmail',254).toLowerCase(),kvk=legalKey(val('kvkNumber',40)),vat=legalKey(val('vatNumber',40));
   const category=await resolveOfficeCategory(db,body.defaultCategoryCode,body.defaultCostCategory);
-  const aliases=[...new Set((Array.isArray(body.aliases)?body.aliases:[]).filter((x:unknown):x is string=>typeof x==='string').map((x:string)=>x.trim().slice(0,160)).filter(Boolean))].slice(0,30);
+  const aliases=[...new Set<string>((Array.isArray(body.aliases)?body.aliases as unknown[]:[]).filter((x):x is string=>typeof x==='string').map(x=>x.trim().slice(0,160)).filter(Boolean))].slice(0,30);
   if(name.length<2||isOwnInvoiceRecipient(name)||aliases.some(isOwnInvoiceRecipient)||!category||(contact&&!isValidSupplierEmail(contact))||(invoiceEmail&&!isValidSupplierEmail(invoiceEmail)))return NextResponse.json({error:'Controleer bedrijfsnaam, categorie en e-mailadressen.'},{status:400});
   const keys=new Set([name,...aliases].map(supplierKey));
   const duplicate=existing.find(s=>s.id!==id&&((kvk&&legalKey(s.kvk_number)===kvk)||(vat&&legalKey(s.vat_number)===vat)||[s.company_name,...(s.aliases||[])].some(n=>keys.has(supplierKey(n)))));
