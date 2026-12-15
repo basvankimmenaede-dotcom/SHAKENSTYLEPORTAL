@@ -243,3 +243,9 @@
 .invoiceOfficePage .invoicePlanningEvidence--planned{color:var(--inv-green);background:#edf6ef}
 .invoiceOfficePage .invoicePlanningEvidence--not_planned{color:var(--inv-red);background:#fff0ed}
 .invoiceOfficePage .invoicePlanningEvidence--unverified{color:var(--inv-amber);background:#fff5e6}
+
+.invoiceOfficePage .invoiceRateSummary{display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap;padding:5px 7px;border-radius:4px;font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums}
+.invoiceOfficePage .invoiceRateSummary .invoiceRateResult{margin-left:auto;font-weight:650}
+.invoiceOfficePage .invoiceRateSummary.match{color:var(--inv-green);background:#edf6ef}
+.invoiceOfficePage .invoiceRateSummary.pending{color:var(--inv-amber);background:#fff5e6}
+.invoiceOfficePage .invoiceRateSummary.difference{color:var(--inv-red);background:#fff0ed}

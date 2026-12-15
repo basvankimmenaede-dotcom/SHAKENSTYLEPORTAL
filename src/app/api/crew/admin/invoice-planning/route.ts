@@ -3,6 +3,7 @@ import {createClient} from '@/lib/supabase/server';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
 import {loadLiveInvoicePlanning} from '@/lib/invoice-rentman-planning-server';
+import {resolveCrewRateAgreement,liveInvoiceWorkStarts,type CrewRateAgreement} from '@/lib/invoice-shift-comparison';
 export const runtime='nodejs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function POST(request:NextRequest){
@@ -17,7 +18,9 @@ export async function POST(request:NextRequest){
  const numbers:string[]=Array.isArray(b?.projectNumbers)?[...new Set<string>(b.projectNumbers.map(String))]:[];
  if(typeof b?.memberId!=='string'||!uuid.test(b.memberId)||!numbers.length||numbers.length>15||numbers.some(n=>!/^\d{4,8}$/.test(n)))return NextResponse.json({error:'Ongeldige bartender of projectnummers.'},{status:400});
  try{
-  const projects=await loadLiveInvoicePlanning(createAdminClient(),b.memberId,numbers);
-  return NextResponse.json({projects},{headers:{'Cache-Control':'private, no-store'}});
+  const db=createAdminClient();
+  const [projects,rates]=await Promise.all([loadLiveInvoicePlanning(db,b.memberId,numbers),db.from('crew_agreed_hourly_rates').select('crew_member_id,valid_from,hourly_rate_eur').eq('crew_member_id',b.memberId).order('valid_from',{ascending:false}).limit(1000)]);
+  const rateAgreements=rates.error||rates.data?.length===1000?null:Object.fromEntries(projects.map(p=>[p.number,resolveCrewRateAgreement((rates.data||[]) as CrewRateAgreement[],liveInvoiceWorkStarts(p))]));
+  return NextResponse.json({projects,rateAgreements},{headers:{'Cache-Control':'private, no-store'}});
  }catch{return NextResponse.json({error:'Projectkoppeling kon niet worden geladen.'},{status:503});}
 }

@@ -1129,7 +1129,7 @@ test('Project control displays planning, invoice and reports together with detai
  const planning=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceRentmanPlanning.tsx'),'utf8');
  const approval=fs.readFileSync(path.join(__dirname,'../src/components/CrewInvoiceAdminList.tsx'),'utf8');
  const history=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceHistoryPanel.tsx'),'utf8');
- assert.match(planning,/invoiceProjectMetrics/);assert.match(planning,/Verschil planning/);assert.match(planning,/invoiceProjectReportDetails/);assert.match(planning,/<InvoiceShiftComparison comparison=\{comparison\}/);
+ assert.match(planning,/invoiceProjectMetrics/);assert.match(planning,/Verschil planning/);assert.match(planning,/invoiceProjectReportDetails/);assert.match(planning,/<InvoiceShiftComparison comparison=\{updatedComparison\}/);
  assert.equal((approval.match(/<InvoiceRentmanPlanning /g)||[]).length,1);
  assert.match(approval,/comparison=\{editId===inv.id\?undefined:review\}/);assert.match(approval,/approvalReview\.differences/);
  assert.match(history,/invoiceHistoryPanelClear/);
@@ -1217,4 +1217,36 @@ test('Both approval steps recheck stored crew and project identifiers live befor
  assert.match(server,/next_page_url/);assert.match(server,/rentmanCrewRefId\(row.crewmember\)/);
  assert.match(panel,/Bartender ingepland/);assert.match(panel,/Bartender niet ingepland/);assert.match(panel,/Planning niet bevestigd/);
  assert.match(panel,/Boolean\(report\?\.submittedShifts\)/);
+});
+
+test('Agreed hourly rate works from live Rentman dates without local assignments or shift reports',()=>{
+ const base={crewMemberId:'crew',projectNumbers:['11073'],projectLines:[{project_number:'11073',work_hours:7,hourly_rate:31.5,travel_hours:null,expenses_amount:null,source:'manual',evidence:null}],catalog:[{rentman_project_id:100,project_number:'11073',project_name:'Example'}],assignments:[],reports:[],billing:[],agreements:[{crew_member_id:'crew',valid_from:'2026-08-18',hourly_rate_eur:31.5},{crew_member_id:'crew',valid_from:'2027-01-01',hourly_rate_eur:35}],livePlanning:[{number:'11073',status:'ok',shifts:[{startsAt:'2026-12-11T18:30:00+01:00',endsAt:'2026-12-12T01:00:00+01:00',minutes:390}]}]};
+ const good=compareInvoiceToShiftReports(base);
+ assert.equal(good.projects[0].rateStatus,'match');assert.equal(good.projects[0].agreedHourlyRate,31.5);assert.equal(good.projects[0].status,'missing_assignment');assert.equal(good.status,'missing_report');
+ assert.equal(crewInvoiceApprovalReview(good).differences.length,0);
+ const higher=compareInvoiceToShiftReports({...base,projectLines:[{...base.projectLines[0],hourly_rate:35}]});
+ assert.equal(higher.projects[0].rateStatus,'difference');assert.match(crewInvoiceApprovalReview(higher).differences[0],/Afwijkend uurtarief/);
+ const missing=compareInvoiceToShiftReports({...base,projectLines:[{...base.projectLines[0],hourly_rate:null}]});
+ assert.equal(missing.projects[0].invoicedHourlyRate,null);assert.equal(missing.projects[0].rateStatus,'missing_invoice_rate');assert.equal(missing.projects[0].agreedHourlyRate,31.5);
+ const unavailable=compareInvoiceToShiftReports({...base,livePlanning:[{number:'11073',status:'unavailable',shifts:[]}]});
+ assert.equal(unavailable.projects[0].rateStatus,'date_unverified');assert.equal(unavailable.projects[0].agreedHourlyRate,null);
+});
+test('Rate resolution uses Amsterdam work date, not newest agreement or invoice date',()=>{
+ const {resolveCrewRateAgreement}=loadTypeScriptModule('src/lib/invoice-shift-comparison.ts');
+ const rates=[{valid_from:'2026-12-01',hourly_rate_eur:'31.50'},{valid_from:'2027-01-01',hourly_rate_eur:'35'}];
+ assert.equal(resolveCrewRateAgreement(rates,['2026-12-31T22:30:00Z']).agreedHourlyRate,31.5);
+ assert.equal(resolveCrewRateAgreement(rates,['2026-12-31T23:30:00Z']).agreedHourlyRate,35);
+ assert.equal(resolveCrewRateAgreement(rates,['2026-12-31T22:30:00Z','2026-12-31T23:30:00Z']).status,'variable');
+ assert.equal(resolveCrewRateAgreement(rates,['2026-11-30T12:00:00Z']).status,'not_registered');
+ assert.equal(resolveCrewRateAgreement(rates,[]).status,'date_unverified');
+});
+test('Both approval and live project panel resolve historical agreed rates without inventing invoice rate',()=>{
+ const api=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoices/[id]/approve/route.ts'),'utf8');
+ const planning=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoice-planning/route.ts'),'utf8');
+ const ui=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceRentmanPlanning.tsx'),'utf8');
+ const details=fs.readFileSync(path.join(__dirname,'../src/components/InvoiceShiftComparison.tsx'),'utf8');
+ assert.match(api,/\{\[invoice.id\]:liveProjects\}/);assert.match(planning,/resolveCrewRateAgreement/);
+ assert.match(ui,/compareInvoiceRate\(agreement,invoiceRates\[number\]\)/);
+ assert.match(details,/missing_assignment'\)return 'Shiftrapport ontbreekt'/);
+ assert.doesNotMatch(details,/return 'Geen dienst'/);
 });

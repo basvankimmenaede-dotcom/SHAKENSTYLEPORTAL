@@ -3,6 +3,7 @@
  * an absent report is not evidence that an invoice is incorrect.
  */
 import type {InvoiceProjectLine} from '@/lib/invoice-project-recognition';
+import type {RentmanInvoiceProject} from '@/lib/invoice-rentman-planning';
 export type InvoiceProjectRef={rentman_project_id:number;project_number:string;project_name:string};
 export type InvoiceAssignment={id:string;crew_member_id:string;rentman_project_id:number;starts_at:string;ends_at:string};
 export type InvoiceShiftReport={assignment_id:string;work_started_at:string;work_ended_at:string;break_minutes:number|null;travel_minutes:number|null;expenses_amount:number|string|null;status:string};
@@ -22,13 +23,37 @@ export type ProjectCheck={
  travelDifferenceHours:number|null;reportedExpenses:number;invoicedExpenses:number|null;expensesDifference:number|null;
  billingStatus:string|null;billingItemId:string|null;note:string;
  agreedHourlyRate?:number|null;invoicedHourlyRate?:number|null;hourlyRateDifference?:number|null;
- rateStatus?:'match'|'difference'|'not_registered'|'missing_invoice_rate'|'variable'|'not_checked';
+ rateStatus?:'match'|'difference'|'not_registered'|'missing_invoice_rate'|'variable'|'not_checked'|'date_unverified';
+ referenceHourlyRate?:number|null;referenceRateValidFrom?:string|null;
  previousInvoiceClaims?:PreviousInvoiceClaim[];
  totalSubmittedHours?:number|null;
  cumulativeOverbilledHours?:number|null;
 };
 export type InvoiceCheck={status:'match'|'difference'|'missing_report'|'unverified';projects:ProjectCheck[]};
 const two=(value:number)=>Math.round(value*100)/100;
+export type CrewRateResolution={status:'verified'|'not_registered'|'variable'|'date_unverified'|'not_checked';agreedHourlyRate:number|null;referenceHourlyRate:number|null;referenceRateValidFrom:string|null};
+export function resolveCrewRateAgreement(rates:CrewRateAgreement[]|undefined,workStarts:(string|null)[]):CrewRateResolution{
+ const empty={agreedHourlyRate:null,referenceHourlyRate:null,referenceRateValidFrom:null};
+ if(rates===undefined)return {...empty,status:'not_checked'};
+ const ordered=rates.filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(r.valid_from)&&Number.isFinite(Number(r.hourly_rate_eur))&&Number(r.hourly_rate_eur)>0).sort((a,b)=>b.valid_from.localeCompare(a.valid_from));
+ if(!ordered.length)return {...empty,status:'not_registered'};
+ const dates=workStarts.map(start=>start&&Number.isFinite(Date.parse(start))?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(start)):null);
+ if(!dates.length||dates.some(d=>d===null))return {...empty,status:'date_unverified',referenceHourlyRate:Number(ordered[0].hourly_rate_eur),referenceRateValidFrom:ordered[0].valid_from};
+ const selected=dates.map(day=>ordered.find(rate=>rate.valid_from<=day!));
+ if(selected.some(r=>!r))return {...empty,status:'not_registered'};
+ const values=[...new Set(selected.map(r=>Number(r!.hourly_rate_eur)))];
+ if(values.length!==1)return {...empty,status:'variable'};
+ return {...empty,status:'verified',agreedHourlyRate:values[0]};
+}
+export function liveInvoiceWorkStarts(project:RentmanInvoiceProject|undefined):(string|null)[]{
+ return project?.status==='ok'?project.shifts.map(s=>s.startsAt&&s.endsAt&&s.minutes!==null&&s.minutes>0?s.startsAt:null):[];
+}
+export function compareInvoiceRate(agreement:CrewRateResolution,claimed:number|string|null|undefined){
+ const invoiceRate=claimed!==null&&claimed!==undefined&&claimed!==''&&Number.isFinite(Number(claimed))&&Number(claimed)>=0?Number(claimed):null;
+ const diff=agreement.agreedHourlyRate!==null&&invoiceRate!==null?two(invoiceRate-agreement.agreedHourlyRate):null;
+ const rateStatus:ProjectCheck['rateStatus']=agreement.status!=='verified'?agreement.status:invoiceRate===null?'missing_invoice_rate':Math.abs(diff??0)>0.01?'difference':'match';
+ return {agreedHourlyRate:agreement.agreedHourlyRate,invoicedHourlyRate:invoiceRate,hourlyRateDifference:diff,rateStatus,referenceHourlyRate:agreement.referenceHourlyRate,referenceRateValidFrom:agreement.referenceRateValidFrom};
+}
 function durationHours(start:string,end:string,breakMinutes=0){
  const ms=new Date(end).getTime()-new Date(start).getTime();
  return Number.isFinite(ms)?Math.max(0,ms/3600000-breakMinutes/60):0;
@@ -37,7 +62,7 @@ export function compareInvoiceToShiftReports(input:{
  crewMemberId:string;projectNumbers:string[];projectLines:InvoiceProjectLine[];
  catalog:InvoiceProjectRef[];assignments:InvoiceAssignment[];
  reports:InvoiceShiftReport[];billing:InvoiceBillingItem[];agreements?:CrewRateAgreement[];
- currentInvoiceId?:string;otherInvoices?:OtherCrewInvoice[];
+ currentInvoiceId?:string;otherInvoices?:OtherCrewInvoice[];livePlanning?:RentmanInvoiceProject[];
 }):InvoiceCheck{
  const {crewMemberId,projectNumbers,projectLines,catalog,assignments,reports,billing}=input;
  const directory=new Map(catalog.map(p=>[p.project_number,p]));
@@ -75,30 +100,11 @@ export function compareInvoiceToShiftReports(input:{
    ?Math.max(0,two(cumulativeHours-worked)):null;
   const travelDiff=!completeReports||travelClaim===null?null:two(travelClaim-travel);
   const expensesDiff=!completeReports||expensesClaim===null?null:two(expensesClaim-expenses);
-  // Rates are selected by each scheduled workday, not by the invoice issue date.
-  // Never apply a newly negotiated rate retroactively to older shifts.
-  const rateRows=input.agreements?.filter(rate=>rate.crew_member_id===crewMemberId)||[];
-  const validRates=assignmentsForProject.map(a=>{
-   const d=new Date(a.starts_at);
-   const shiftDay=Number.isFinite(d.getTime())
-    ?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)
-    :'';
-   const current=rateRows.filter(rate=>rate.valid_from<=shiftDay)
-    .sort((x,y)=>y.valid_from.localeCompare(x.valid_from))[0];
-   const num=Number(current?.hourly_rate_eur);
-   return current&&Number.isFinite(num)&&num>0?num:null;
-  });
-  const distinctRates=[...new Set(validRates.filter((rate):rate is number=>rate!==null))];
-  const agreedRate=validRates.length>0&&validRates.every(rate=>rate!==null)&&distinctRates.length===1
-   ?distinctRates[0]:null;
-  const invoiceRate=line?.hourly_rate??null;
-  const hourlyRateDifference=agreedRate!==null&&invoiceRate!==null?two(invoiceRate-agreedRate):null;
-  const rateStatus:ProjectCheck['rateStatus']=input.agreements===undefined?'not_checked':
-   !assignmentsForProject.length?'not_checked':
-   validRates.some(rate=>rate===null)?'not_registered':
-   distinctRates.length>1?'variable':
-   invoiceRate===null?'missing_invoice_rate':
-   Math.abs(hourlyRateDifference??0)>0.01?'difference':'match';
+  // Independently of reports: use live personal work dates where supplied, never today's rate retroactively.
+  const rateRows=input.agreements?.filter(rate=>rate.crew_member_id===crewMemberId);
+  const starts=input.livePlanning!==undefined?liveInvoiceWorkStarts(input.livePlanning.find(p=>p.number===n)):assignmentsForProject.map(a=>a.starts_at);
+  const rateCheck=compareInvoiceRate(resolveCrewRateAgreement(rateRows,starts),line?.hourly_rate);
+  const {rateStatus}=rateCheck;
   const queueItem=project?billing.find(b=>b.rentman_project_id===project.rentman_project_id):undefined;
   let status:ProjectCheck['status']='unverified',note='Controleer de uren en bedragen met de originele PDF.';
   if(!project){status='unknown_project';note='Dit projectnummer is nog niet gekoppeld aan een Rentman-project.';}
@@ -122,12 +128,12 @@ export function compareInvoiceToShiftReports(input:{
    reportedTravelHours:travel,invoicedTravelHours:travelClaim,travelDifferenceHours:travelDiff,
    reportedExpenses:expenses,invoicedExpenses:expensesClaim,expensesDifference:expensesDiff,
    billingStatus:queueItem?.status??null,billingItemId:queueItem?.id??null,note,
-   agreedHourlyRate:agreedRate,invoicedHourlyRate:invoiceRate,hourlyRateDifference,rateStatus,
+   ...rateCheck,
    previousInvoiceClaims,totalSubmittedHours:cumulativeHours,cumulativeOverbilledHours
   });
  }
- const status=checks.some(c=>c.status==='difference'||c.status==='missing_assignment')?'difference':
-  checks.some(c=>c.status==='missing_report')?'missing_report':
+ const status=checks.some(c=>c.status==='difference'||c.rateStatus==='difference')?'difference':
+  checks.some(c=>c.status==='missing_report'||c.status==='missing_assignment')?'missing_report':
   checks.length>0&&checks.every(c=>c.status==='match')?'match':'unverified';
  return {status,projects:checks};
 }
@@ -168,7 +174,7 @@ export function crewInvoiceApprovalReview(check:InvoiceCheck):InvoiceApprovalRev
   else if(p.rateStatus==='variable')
    warnings.push('Meerdere geldige uurtarieven voor project '+n+'; controleer handmatig.');
   else if(p.rateStatus==='missing_invoice_rate')
-   warnings.push('Uurtarief op de PDF van project '+n+' is niet bevestigd.');
+   warnings.push('Uurtarief op de PDF van project '+n+' is niet bevestigd. Afgesproken: € '+p.agreedHourlyRate+' /uur.');
   else if(p.rateStatus==='difference')
    differences.push('Afwijkend uurtarief bij project '+n+': gefactureerd € '+p.invoicedHourlyRate+' /uur, afgesproken € '+p.agreedHourlyRate+' /uur.');
  }

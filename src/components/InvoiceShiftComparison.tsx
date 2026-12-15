@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import InvoiceRateSummary from './InvoiceRateSummary';
 import {crewInvoiceApprovalReview,type InvoiceCheck,type ProjectCheck} from '@/lib/invoice-shift-comparison';
 
 export const checkLabels={
@@ -14,7 +15,7 @@ function projectStatus(item:ProjectCheck){
  if(item.status==='match')return 'Klopt';
  if(item.status==='difference')return 'Afwijking';
  if(item.status==='missing_report')return 'Rapport ontbreekt';
- if(item.status==='missing_assignment')return 'Geen dienst';
+ if(item.status==='missing_assignment')return 'Shiftrapport ontbreekt';
  if(item.status==='unknown_project')return 'Onbekend project';
  return 'Controleren';
 }
@@ -40,7 +41,7 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
     <div className="invoiceCompareCompactGrid">
      <div className="invoiceCompareCompactProject">
       <strong title={item.projectName||''}>#{item.projectNumber}{item.projectName?' · '+item.projectName:''}</strong>
-      <small>{item.projectId===null?'Project niet gekoppeld':item.submittedShifts+'/'+item.plannedShifts+' shiftrapporten'}</small>
+      <small>{item.projectId===null?'Project niet gekoppeld':!item.submittedShifts?'Shiftrapport ontbreekt':item.submittedShifts+'/'+item.plannedShifts+' shiftrapporten'}</small>
      </div>
      <div className="invoiceCompareCompactValue"><small>Factuur</small><strong>{item.invoicedHours===null?'—':hours(item.invoicedHours)}</strong></div>
      <div className="invoiceCompareCompactValue"><small>Rapport</small><strong>{item.submittedShifts?hours(item.reportedHours):'—'}</strong></div>
@@ -52,7 +53,7 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
       {extra&&<details className="invoiceCompareCompactDetails">
        <summary>Details</summary>
        <div className="invoiceCompareCompactExtra">
-        <span>Planning: {item.plannedShifts?hours(item.plannedHours):'—'} (alleen info)</span>
+        <span>Lokale planning voor shiftrapporten: {item.plannedShifts?hours(item.plannedHours):'Niet gekoppeld'}</span>
         {item.invoicedTravelHours!==null&&<span>Reistijd: factuur {hours(item.invoicedTravelHours)} · rapport {complete?hours(item.reportedTravelHours):'—'}</span>}
         {item.invoicedExpenses!==null&&<span>Onkosten: factuur {euro(item.invoicedExpenses)} · rapport {complete?euro(item.reportedExpenses):'—'}</span>}
         {item.note&&<span>{item.note}</span>}
@@ -72,20 +73,12 @@ export default function InvoiceShiftComparison({comparison}:{comparison:InvoiceC
        Samen {hours(item.totalSubmittedHours||0)}, rapport {hours(item.reportedHours)} — {hours(item.cumulativeOverbilledHours)} te veel.
       </span>}
     </div>}
-    {item.rateStatus&&item.rateStatus!=='not_checked'&&<div className={'invoiceRateComparison '+(item.rateStatus==='difference'?'difference':item.rateStatus==='match'?'match':'pending')}>
-     <span><strong>Uurtarief factuur</strong> {item.invoicedHourlyRate===null?'Niet herkend':euro(item.invoicedHourlyRate||0)}</span>
-     <span><strong>Afspraak</strong> {item.agreedHourlyRate===null?'Niet ingesteld':euro(item.agreedHourlyRate||0)}</span>
-     <span>{item.rateStatus==='match'?'Tarief klopt':
-      item.rateStatus==='difference'?'Tarief wijkt af':
-      item.rateStatus==='not_registered'?'Tarief ontbreekt in crewadministratie':
-      item.rateStatus==='variable'?'Meerdere tarieven op deze dienst':
-      'Controleer het tarief op de PDF'}</span>
-    </div>}
+    {item.rateStatus&&item.rateStatus!=='not_checked'&&<InvoiceRateSummary rate={item}/>}
    </div>;
   })}
   <details className="invoiceCompareMethod">
    <summary>Over deze controle</summary>
-   <p>Alleen ingediende shiftrapporten worden vergeleken. Geplande uren zijn uitsluitend informatief. Uurtarieven worden gecontroleerd tegen de afspraak op de werkdatum. Het volledige factuurtotaal wordt nog niet automatisch gecontroleerd.</p>
+   <p>Alleen ingediende shiftrapporten worden vergeleken. Geplande uren zijn uitsluitend informatief. Tarieven worden onafhankelijk van shiftrapporten gecontroleerd tegen de afspraak op de werkdatum. Het volledige factuurtotaal wordt nog niet automatisch gecontroleerd.</p>
   </details>
  </div>;
 }

@@ -1,13 +1,14 @@
 import 'server-only';
 import {createAdminClient} from '@/lib/supabase/admin';
 import type {InvoiceProjectLine} from '@/lib/invoice-project-recognition';
+import type {RentmanInvoiceProject} from '@/lib/invoice-rentman-planning';
 import {
  compareInvoiceToShiftReports,type InvoiceCheck,
  type InvoiceProjectRef,type InvoiceAssignment,type InvoiceShiftReport,type CrewRateAgreement,type OtherCrewInvoice
 } from '@/lib/invoice-shift-comparison';
 
 export type ReviewInvoiceInput={id:string;crew_member_id:string;project_numbers:string[]|null;project_lines:unknown};
-export async function loadCrewInvoiceComparisons(invoices:ReviewInvoiceInput[]):Promise<Record<string,InvoiceCheck>>{
+export async function loadCrewInvoiceComparisons(invoices:ReviewInvoiceInput[],livePlanningByInvoice?:Record<string,RentmanInvoiceProject[]>):Promise<Record<string,InvoiceCheck>>{
  const initial:Record<string,InvoiceCheck>={};
  if(!invoices.length)return initial;
  const numbers=[...new Set(invoices.flatMap(inv=>Array.isArray(inv.project_numbers)?inv.project_numbers:[]))].filter(n=>/^\d{4,8}$/.test(n));
@@ -62,7 +63,7 @@ export async function loadCrewInvoiceComparisons(invoices:ReviewInvoiceInput[]):
   initial[inv.id]=compareInvoiceToShiftReports({
    crewMemberId:inv.crew_member_id,projectNumbers:valid,projectLines:lines,
    catalog,assignments,reports,billing:[],agreements,
-   currentInvoiceId:inv.id,otherInvoices
+   currentInvoiceId:inv.id,otherInvoices,livePlanning:livePlanningByInvoice?.[inv.id]
   });
  }
  return initial;

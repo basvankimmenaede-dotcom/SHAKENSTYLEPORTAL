@@ -153,7 +153,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     {supplierInvoice?<div className="invoiceSupplierCompact">
       <strong>Leverancier · {INVOICE_COST_CATEGORY_LABELS[inv.cost_category as InvoiceCostCategory]||'Overig'}</strong>
       <span>{(inv.project_numbers||[]).length?(inv.project_numbers||[]).map(n=>'#'+n).join(' · '):'Algemene kosten'} · Geen shiftrapport nodig</span>
-     </div>:<InvoiceRentmanPlanning memberId={inv.crew_member_id} projectNumbers={editId===inv.id&&editValid?editNumbers:inv.project_numbers} invoiceHours={editId===inv.id?Object.fromEntries(editNumbers.map(n=>[n,editLines[n]?.work_hours||null])):Object.fromEntries(inv.project_lines.map(line=>[line.project_number,line.work_hours]))} comparison={editId===inv.id?undefined:review}/>} 
+     </div>:<InvoiceRentmanPlanning memberId={inv.crew_member_id} projectNumbers={editId===inv.id&&editValid?editNumbers:inv.project_numbers} invoiceHours={editId===inv.id?Object.fromEntries(editNumbers.map(n=>[n,editLines[n]?.work_hours||null])):Object.fromEntries(inv.project_lines.map(line=>[line.project_number,line.work_hours]))} invoiceRates={editId===inv.id?Object.fromEntries(editNumbers.map(n=>[n,editLines[n]?.hourly_rate||null])):Object.fromEntries(inv.project_lines.map(line=>[line.project_number,line.hourly_rate]))} comparison={editId===inv.id?undefined:review}/>} 
     {canEdit&&editId===inv.id&&<div className="invoiceProjectEditor">
       <strong>Projectgegevens controleren</strong>
       <label><span>Projectnummer(s)</span><input className="input" value={editProjects}

@@ -189,7 +189,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
      (p.status==='difference'||p.rateStatus==='difference'?'danger':p.status==='match'&&p.rateStatus==='match'?'success':'warning')} key={p.projectNumber}>
      <strong>Shiftrapport · #{p.projectNumber}</strong>
      <span>Factuur {p.invoicedHours===null?'uren niet herkend':auditQty(p.invoicedHours)+' uur'} ·
-      {p.plannedShifts===0?'Geen dienst gevonden in crewportal':'Planning '+auditQty(p.plannedHours)+' uur'} ·
+      {p.plannedShifts===0?'Shiftrapport ontbreekt':'Planning '+auditQty(p.plannedHours)+' uur'} ·
       {p.plannedShifts===0?'Geen shiftrapport beschikbaar':p.submittedShifts<p.plannedShifts?
        (p.plannedShifts-p.submittedShifts)+' shiftrapport(en) ontbreken':
        auditQty(p.reportedHours)+' uur gerapporteerd'}
@@ -246,7 +246,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     </div>
 
    </div>}
-   {!linked&&partyType==='crew'&&<InvoiceRentmanPlanning memberId={memberId} projectNumbers={projectNumbers.filter(n=>/^\d{4,8}$/.test(n))} invoiceHours={Object.fromEntries(projectNumbers.map(n=>[n,projectLines[n]?.work_hours||null]))}/>}
+   {!linked&&partyType==='crew'&&<InvoiceRentmanPlanning memberId={memberId} projectNumbers={projectNumbers.filter(n=>/^\d{4,8}$/.test(n))} invoiceHours={Object.fromEntries(projectNumbers.map(n=>[n,projectLines[n]?.work_hours||null]))} invoiceRates={Object.fromEntries(projectNumbers.map(n=>[n,projectLines[n]?.hourly_rate||null]))}/>}
    {!linked&&<InvoiceHistoryPanel input={{crew_member_id:partyType==='crew'?memberId:null,supplier_id:partyType==='supplier'?supplierId:null,invoice_number:invoiceNumber,total_amount:amountNumber!==null&&Number.isFinite(amountNumber)?amountNumber:null,project_numbers:projectNumbers.filter(n=>/^\d{4,8}$/.test(n))}} revision={item.processed_at||''} onMatches={setHistoryMatches}/>}
    {!linked&&canManage&&canReplace&&<label className="invoiceCorrectionConfirm"><input type="checkbox" checked={replacementConfirmed} onChange={e=>setReplacementConfirmed(e.target.checked)}/><span>Dit is een gecorrigeerde PDF met hetzelfde factuurnummer. Bewaar de eerder afgekeurde versie in het archief en registreer deze nieuwe versie.</span></label>}
    <div className="invoiceReviewFooter">

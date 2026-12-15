@@ -74,15 +74,18 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  // Missing evidence is a warning; actual discrepancies require current, explicit confirmation.
  if(invoice.crew_member_id&&!invoice.supplier_id){
   try{
+   const numbers=Array.isArray(invoice.project_numbers)?invoice.project_numbers.map(String):[];
+   const liveProjects=await loadLiveInvoicePlanning(admin,invoice.crew_member_id,numbers);
    const checked=await loadCrewInvoiceComparisons([{
     id:invoice.id,crew_member_id:invoice.crew_member_id,
     project_numbers:Array.isArray(invoice.project_numbers)?invoice.project_numbers:[],
     project_lines:invoice.project_lines
-   }]);
-   approvalReview=crewInvoiceApprovalReview(checked[invoice.id]||{status:'unverified',projects:[]});
+   }],{[invoice.id]:liveProjects});
+   const comparison=checked[invoice.id]||{status:'unverified' as const,projects:[]};
+   approvalReview=crewInvoiceApprovalReview(comparison);
+   for(const p of comparison.projects){if(p.rateStatus==='date_unverified')approvalReview.warnings.push('Werkdatum voor de tariefafspraak op project #'+p.projectNumber+' niet bevestigd.');}
    // Recheck the actual stored crew and every stored project immediately before either approval.
-   const numbers=Array.isArray(invoice.project_numbers)?invoice.project_numbers.map(String):[];
-   const planning=rentmanPlanningApprovalReview(numbers,await loadLiveInvoicePlanning(admin,invoice.crew_member_id,numbers));
+   const planning=rentmanPlanningApprovalReview(numbers,liveProjects);
    planningConfirmed=planning.confirmed;
    approvalReview.differences.push(...planning.differences);
    const history=await loadInvoiceHistory(admin,{id:invoice.id,crew_member_id:invoice.crew_member_id,invoice_number:invoice.invoice_number,total_amount:invoice.total_amount,project_numbers:invoice.project_numbers});
