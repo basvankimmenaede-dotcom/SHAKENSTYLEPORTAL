@@ -1,10 +1,12 @@
 import Link from 'next/link';
-import {Archive,ClipboardCheck,AlertTriangle} from 'lucide-react';
-export type InvoiceTab='open'|'approve'|'differences'|'archive';
+import {Archive,ClipboardCheck,AlertTriangle,Building2,Settings} from 'lucide-react';
+export type InvoiceTab='open'|'approve'|'differences'|'archive'|'suppliers'|'settings';
 const entries=[
  {key:'open',label:'Nieuw binnengekomen',icon:ClipboardCheck},
  {key:'approve',label:'Goedkeuren',icon:AlertTriangle},
- {key:'archive',label:'Archief',icon:Archive}
+ {key:'archive',label:'Archief',icon:Archive},
+ {key:'suppliers',label:'Leveranciers',icon:Building2},
+ {key:'settings',label:'Instellingen',icon:Settings}
 ] as const;
 export default function InvoiceOfficeTabs({active,counts}:{active:InvoiceTab;counts:{open:number;approve:number;archive:number;differences:number}}){
  return <nav className="invoiceOfficeTabs" aria-label="Factuuroverzicht">

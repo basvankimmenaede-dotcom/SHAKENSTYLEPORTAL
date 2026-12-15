@@ -10,7 +10,10 @@ import type {InvoiceLineAudit} from '@/lib/invoice-line-audit';
 import type {InvoiceCheck} from '@/lib/invoice-shift-comparison';
 import {FileText,RefreshCw,AlertCircle,Link2,ChevronDown} from 'lucide-react';
 import InvoiceAttachmentDecision,{type AttachmentReview} from './InvoiceAttachmentDecision';
-import {INVOICE_SUPPLIER_CATEGORIES,INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory,type InvoiceSupplier} from '@/lib/invoice-suppliers';
+import {type InvoiceCategory,type InvoiceSupplier} from '@/lib/invoice-suppliers';
+import type {SupplierMatch} from '@/lib/invoice-supplier-recognition';
+import InvoiceSupplierEditor from './InvoiceSupplierEditor';
+import InvoiceCategorySelect from './InvoiceCategorySelect';
 
 type Attachment={filename:string;path:string;size:number};
 type Email={id:string;sender:string|null;subject:string|null;received_at:string|null;status:string;attachments:Attachment[];error_message:string|null};
@@ -25,7 +28,7 @@ type Extraction={
  recognition_total_amount?:number|null;
  existing_invoice?:{id:string;invoice_number:string;status:string;invoice_date:string|null;total_amount:number|null;
   name:string;project_numbers:string[];exact_match:boolean;crew_member_id?:string|null;supplier_id?:string|null}|null;
- history_count?:number;
+ history_count?:number;supplier_match?:SupplierMatch;
 };
 function existingInvoiceUrl(inv:{id:string;invoice_number:string;status:string}){
  const view=['approved','rejected'].includes(inv.status)?'archive':'approve';
@@ -38,19 +41,23 @@ function displayDate(date:string|null){return date?new Date(date).toLocaleString
 function statusLabel(status:string){
  return status==='linked'?'Gekoppeld':status==='extracted'?'Uitgelezen':status==='needs_review'?'Controle nodig':status==='failed'?'Uitlezen mislukt':status==='no_pdf'?'Geen PDF':status==='too_large'?'Te groot':'Ontvangen';
 }
-function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage,run,busy,openPdf,bookMode=false}:{
+function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categories,canManage,run,busy,openPdf,bookMode=false}:{
  item:Extraction;review:AttachmentReview|null;linkedOptions:{id:string;filename:string}[];bookMode?:boolean;
- members:Member[];suppliers:InvoiceSupplier[];canManage:boolean;
+ members:Member[];suppliers:InvoiceSupplier[];categories:InvoiceCategory[];canManage:boolean;
  run:(id:string,payload:Record<string,unknown>)=>Promise<void>;busy:boolean;
  openPdf:(messageId:string,index:number,filename:string)=>void;
 }){
- const supplierSuggestion=suppliers.find(s=>s.company_name.toLowerCase()===String(item.supplier_name||'').trim().toLowerCase());
- const [partyType,setPartyType]=useState<'crew'|'supplier'>(supplierSuggestion&&!item.suggested_crew_member_id?'supplier':'crew');
+ const supplierSuggestion=suppliers.find(s=>s.id===item.supplier_match?.id&&s.active!==false);
+ const [partyType,setPartyType]=useState<'crew'|'supplier'|'unknown'>(item.supplier_match?.status==='conflict'?'unknown':item.suggested_crew_member_id?'crew':supplierSuggestion?'supplier':'unknown');
+ const [addedSupplier,setAddedSupplier]=useState<InvoiceSupplier|null>(null);
+ const [createSupplier,setCreateSupplier]=useState(false);
+ const choices=[...suppliers.filter(s=>s.active!==false),...(addedSupplier&&!suppliers.some(s=>s.id===addedSupplier.id)?[addedSupplier]:[])];
  const [memberId,setMemberId]=useState(item.suggested_crew_member_id||'');
  const [historyMatches,setHistoryMatches]=useState<InvoiceHistoryMatch[]|null>(null);
  const [replacementConfirmed,setReplacementConfirmed]=useState(false);
  const [supplierId,setSupplierId]=useState(supplierSuggestion?.id||'');
- const [category,setCategory]=useState<InvoiceCostCategory>(supplierSuggestion?.default_cost_category||'overig');
+ const [category,setCategory]=useState(supplierSuggestion?.default_category_code||supplierSuggestion?.default_cost_category||'overig');
+ const [projectScope,setProjectScope]=useState('pending');
  const [invoiceNumber,setInvoiceNumber]=useState(item.invoice_number||'');
  const [invoiceDate,setInvoiceDate]=useState(item.invoice_date||'');
  const [totalAmount,setTotalAmount]=useState(item.total_amount===null?'':String(item.total_amount));
@@ -80,7 +87,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
  const crewName=members.find(m=>m.id===memberId)?.full_name||'Nog niet gekoppeld';
  const sameSuggestedMember=Boolean(memberId)&&memberId===item.suggested_crew_member_id;
  const crewNotRecognized=!linked&&partyType==='crew'&&!members.some(m=>m.id===item.suggested_crew_member_id);
- const vendorName=suppliers.find(s=>s.id===supplierId)?.company_name||item.supplier_name||'Nog niet gekozen';
+ const vendorName=choices.find(s=>s.id===supplierId)?.company_name||item.supplier_name||'Nog niet gekozen';
  const numericHours=projectNumbers.map(n=>projectLines[n]?.work_hours).filter(v=>v!==undefined&&v!=='');
  const knownHours=numericHours.length===projectNumbers.length&&projectNumbers.length>0;
  const totalWork=knownHours?numericHours.reduce((sum,v)=>sum+Number(v||0),0):null;
@@ -142,7 +149,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
       <strong>{totalAmount!==''&&Number.isFinite(Number(totalAmount))?Number(totalAmount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}):'Niet herkend'}</strong>
       <small>{amountTone==='success'?'✓ PDF-bedrag klopt':amountTone==='danger'?'✕ Bedragen verschillen':'! Nog te controleren'}</small>
      </div>
-     <div className={crewNotRecognized?'invoiceQuickCrewMissing':''}><small>{partyType==='crew'?'Bartender':'Leverancier'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong>
+     <div className={crewNotRecognized?'invoiceQuickCrewMissing':''}><small>{partyType==='crew'?'Bartender':partyType==='supplier'?'Leverancier':'Afzender controleren'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong>
       {crewNotRecognized&&<small>✕ Niet automatisch herkend</small>}
       {partyType==='crew'&&!memberId&&item.supplier_name&&<small>Op PDF: {item.supplier_name}</small>}</div>
     </div>
@@ -199,32 +206,32 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
     </div>)}
     <small className="invoiceAuditDisclaimer">Bedragen zijn uitsluitend rekenkundig gecontroleerd. De urenafspraak, bonnetjes en goedkeuring moeten apart worden bevestigd.</small>
    </div>}
+   {!linked&&canManage&&partyType!=='crew'&&!supplierId&&<div className="invoiceV2Proposal"><strong>{item.supplier_match?.status==='conflict'?'Afzendergegevens spreken elkaar tegen':'Leverancier nog niet gekoppeld'}</strong><span>{item.supplier_match?.reason||'Kies een leverancier of controleer het voorstel.'}</span><div className="invoiceV2Inline"><button type="button" className="button secondary" onClick={()=>{setPartyType('supplier');setEditing(true);setCreateSupplier(true);}}>+ Nieuwe leverancier voorstellen</button><button type="button" className="button secondary" onClick={()=>{setPartyType('supplier');setEditing(true);}}>Bestaande kiezen</button></div></div>}
    {editing&&!linked&&<div className="invoiceQuickEditor">
    <div className="invoiceReviewFields">
     <label><span>Factuurnummer</span><input className="input" value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} maxLength={64} disabled={linked||!canManage}/></label>
     <label><span>Factuurdatum</span><input className="input" type="date" value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)} disabled={linked||!canManage}/></label>
     <label><span>Totaalbedrag (€)</span><input className="input" type="number" step="0.01" min="0" value={totalAmount} onChange={e=>setTotalAmount(e.target.value)} placeholder="0,00" disabled={linked||!canManage}/></label>
-    <label><span>Type factuur</span><select className="select" value={partyType} onChange={e=>setPartyType(e.target.value==='supplier'?'supplier':'crew')} disabled={linked||!canManage}>
-     <option value="crew">Bartender / freelance personeel</option><option value="supplier">Andere leverancier</option>
+    <label><span>Type factuur</span><select className="select" value={partyType} onChange={e=>setPartyType(e.target.value as 'crew'|'supplier'|'unknown')} disabled={linked||!canManage}>
+     <option value="unknown">Kies afzendertype</option><option value="crew">Bartender / freelance personeel</option><option value="supplier">Andere leverancier</option>
     </select></label>
-    {partyType==='crew'?<label><span>Bartender</span><select className="select" value={memberId} onChange={e=>setMemberId(e.target.value)} disabled={linked||!canManage}>
+    {partyType==='unknown'?null:partyType==='crew'?<label><span>Bartender</span><select className="select" value={memberId} onChange={e=>setMemberId(e.target.value)} disabled={linked||!canManage}>
      <option value="">Kies bartender</option>{members.map(m=><option key={m.id} value={m.id}>{m.full_name}{m.company_name?' · '+m.company_name:''}</option>)}
     </select></label>:
     <><label><span>Leverancier</span><select className="select" value={supplierId} onChange={e=>{
       const id=e.target.value;setSupplierId(id);
-      setCategory(suppliers.find(s=>s.id===id)?.default_cost_category||'overig');
+      const selected=choices.find(s=>s.id===id);setCategory(selected?.default_category_code||selected?.default_cost_category||'overig');
      }} disabled={linked||!canManage}>
-      <option value="">Kies leverancier</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.company_name}</option>)}
+      <option value="">Kies leverancier</option>{choices.map(s=><option key={s.id} value={s.id}>{s.company_name}</option>)}
      </select></label>
-     <label><span>Kostensoort</span><select className="select" value={category} onChange={e=>setCategory(e.target.value as InvoiceCostCategory)} disabled={linked||!canManage}>
-      {INVOICE_SUPPLIER_CATEGORIES.map(k=><option key={k} value={k}>{INVOICE_COST_CATEGORY_LABELS[k]}</option>)}
-     </select></label></>}
+     <label><span>Kostensoort</span><InvoiceCategorySelect categories={categories} value={category} onChange={setCategory} disabled={linked||!canManage}/></label></>}
    </div>
+   {createSupplier&&canManage&&partyType==='supplier'&&<InvoiceSupplierEditor categories={categories} evidence={item.supplier_match?.evidence} onSaved={s=>{setAddedSupplier(s);setSupplierId(s.id);setCategory(s.default_category_code||s.default_cost_category);setCreateSupplier(false);}} onCancel={()=>setCreateSupplier(false)}/>}
    <div className="invoiceProjectEntry">
      <label><span>{partyType==='supplier'?'Rentman-projectnummer(s) (optioneel)':'Projectnummer(s) op de PDF'}</span><input className="input" value={projectText}
        placeholder="Bijv. 11057, 11059" onChange={e=>setProjectText(e.target.value)} disabled={linked||!canManage}/></label>
      <small>Vul meerdere nummers gescheiden door een komma in. Dit zijn Rentman-projectnummers, geen interne ID’s.</small>
-     {partyType==='supplier'&&<p className="invoiceProjectHoursHint">Geen project? Laat dit veld leeg. Deze factuur wordt geboekt op de gekozen kostensoort.</p>}
+     {partyType==='supplier'&&!projectNumbers.length&&<label>Projecttoewijzing<select className="select" value={projectScope} onChange={e=>setProjectScope(e.target.value)}><option value="pending">Project nog te bepalen</option><option value="general">Algemene kosten (bewust geen project)</option></select></label>}
      {partyType==='crew'&&projectNumbers.length>0&&projectFormatValid&&<div className="invoiceProjectHours">
        {projectNumbers.map(number=><div className="invoiceProjectHoursRow" key={number}>
         <strong>#{number}</strong>
@@ -256,8 +263,8 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
        void run(item.message_id,{action:'extract'});
     }}>Opnieuw herkennen</button>}</InvoiceBookOtherActions>
     <InvoiceBookActions bookMode={bookMode}>{!linked&&canManage&&<button className="button orange" type="button"
-      disabled={busy||(canReplace&&!replacementConfirmed)||(partyType==='crew'?!memberId:!supplierId)||!projectFormatValid||!invoiceNumber.trim()||totalAmount.trim()===''||!Number.isFinite(Number(totalAmount))}
-      onClick={()=>run(item.message_id,{action:'link',extractionId:item.id,partyType,memberId,supplierId,replaceRejected:canReplace&&replacementConfirmed,costCategory:category,invoiceNumber:invoiceNumber.trim(),invoiceDate,totalAmount:Number(totalAmount),
+      disabled={busy||partyType==='unknown'||(canReplace&&!replacementConfirmed)||(partyType==='crew'?!memberId:!supplierId)||!projectFormatValid||!invoiceNumber.trim()||totalAmount.trim()===''||!Number.isFinite(Number(totalAmount))}
+      onClick={()=>run(item.message_id,{action:'link',extractionId:item.id,partyType,memberId,supplierId,replaceRejected:canReplace&&replacementConfirmed,costCategory:categories.find(c=>c.code===category)?.legacy_code||'overig',categoryCode:category,projectScope,invoiceNumber:invoiceNumber.trim(),invoiceDate,totalAmount:Number(totalAmount),
        projectNumbers,projectLines:partyType==='crew'?projectNumbers.map(project_number=>({
         project_number,work_hours:projectLines[project_number]?.work_hours||null,
         hourly_rate:projectLines[project_number]?.hourly_rate||null,
@@ -272,9 +279,9 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,canManage
   </details>}</InvoiceBookOtherActions>
  </div>;
 }
-export default function InvoiceInboxReview({emails,extractions,reviews,members,suppliers,canManage}:{
+export default function InvoiceInboxReview({emails,extractions,reviews,members,suppliers,categories,canManage}:{
  emails:Email[];extractions:Extraction[];reviews:AttachmentReview[];
- members:Member[];suppliers:InvoiceSupplier[];canManage:boolean;
+ members:Member[];suppliers:InvoiceSupplier[];categories:InvoiceCategory[];canManage:boolean;
 }){
  const book=useInvoiceBook();
  const [busy,setBusy]=useState<string|null>(null);
@@ -370,7 +377,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
      ?members.find(m=>m.id===item.suggested_crew_member_id)?.full_name
      :null;
     const name=displayName||item?.supplier_name||mail.subject||filename;
-    const knownSupplier=Boolean(item?.supplier_name&&suppliers.some(s=>s.company_name.toLowerCase()===String(item.supplier_name||'').trim().toLowerCase()));
+    const knownSupplier=Boolean(item?.supplier_match?.status==='known');
     const crewNotRecognized=Boolean(item&&!displayName&&!knownSupplier&&item.status!=='linked'&&item.status!=='failed');
     const projects=(item?.project_numbers||[]).map(n=>'#'+n).join(' · ');
     const audit=item?.audit;
@@ -409,7 +416,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
         item?.status==='failed'?<span className="invoiceQueueFlag invoiceQueueFlag--danger">PDF mislukt</span>:
         !item?<span className="invoiceQueueFlag invoiceQueueFlag--warning">Nog uitlezen</span>:
         <>
-         {crewNotRecognized&&<span className="invoiceQueueFlag invoiceQueueFlag--danger">Bartender niet herkend</span>}
+         {crewNotRecognized&&<span className="invoiceQueueFlag invoiceQueueFlag--danger">Afzender controleren</span>}
          {Boolean(item?.history_count)&&<span className="invoiceQueueFlag invoiceQueueFlag--warning">Eerder gefactureerd</span>}
          <span className={'invoiceQueueFlag invoiceQueueFlag--'+financialTone}>{financialLabel}</span>
          <span className={'invoiceQueueFlag invoiceQueueFlag--'+shiftTone}>{shiftLabel}</span>
@@ -426,7 +433,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
       </p>}
       {mail.error_message&&<p className="invoiceReviewHint">{mail.error_message}</p>}
       {item?<ExtractedInvoice key={item.id+':'+(item.processed_at||'')} item={item}
-        review={review} linkedOptions={options} members={members} suppliers={suppliers}
+        review={review} linkedOptions={options} members={members} suppliers={suppliers} categories={categories}
         canManage={canManage} run={run} busy={Boolean(busy)} openPdf={openPdf} bookMode={book.active}/>:
        <div className="invoiceReviewUnprocessed">
         <span>Deze bijlage is nog niet uitgelezen.</span>

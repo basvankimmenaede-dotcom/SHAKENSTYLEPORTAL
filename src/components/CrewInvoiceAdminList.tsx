@@ -13,7 +13,7 @@ import {canDeclineInvoice} from '@/lib/invoice-decision';
 import {INVOICE_COST_CATEGORY_LABELS,type InvoiceCostCategory} from '@/lib/invoice-suppliers';
 
 type Invoice={
- id:string;crew_member_id:string|null;invoice_date?:string|null;history_count?:number;extraction_id:string|null;supplier_id:string|null;billing_item_id:string|null;cost_category:string|null;invoice_number:string;name:string;total_amount:number|null;status:string;
+ id:string;crew_member_id:string|null;invoice_date?:string|null;history_count?:number;extraction_id:string|null;supplier_id:string|null;billing_item_id:string|null;cost_category:string|null;category_label?:string;invoice_number:string;name:string;total_amount:number|null;status:string;
  correction_reason:string|null;created_at:string;updated_at:string;approved_first_by:string|null;approved_second_by:string|null;
  project_numbers:string[];project_lines:{project_number:string;work_hours:number|null;hourly_rate?:number|null;travel_hours:number|null;expenses_amount:number|null}[];
  approval_policy_one:string|null;approval_policy_two:string|null;forward_to:string|null;
@@ -151,7 +151,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     <div className="invoiceApprovalFacts"><span>Factuurtotaal <strong>{inv.total_amount===null?'Onbekend':Number(inv.total_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</strong></span><span>{second?'2':first?'1':'0'}/2 akkoord</span></div>
     {inv.correction_reason&&<p className="muted">Correctiereden: {inv.correction_reason}</p>}
     {supplierInvoice?<div className="invoiceSupplierCompact">
-      <strong>Leverancier · {INVOICE_COST_CATEGORY_LABELS[inv.cost_category as InvoiceCostCategory]||'Overig'}</strong>
+      <strong>Leverancier · {inv.category_label||INVOICE_COST_CATEGORY_LABELS[inv.cost_category as InvoiceCostCategory]||'Overig'}</strong>
       <span>{(inv.project_numbers||[]).length?(inv.project_numbers||[]).map(n=>'#'+n).join(' · '):'Algemene kosten'} · Geen shiftrapport nodig</span>
      </div>:<InvoiceRentmanPlanning memberId={inv.crew_member_id} projectNumbers={editId===inv.id&&editValid?editNumbers:inv.project_numbers} invoiceHours={editId===inv.id?Object.fromEntries(editNumbers.map(n=>[n,editLines[n]?.work_hours||null])):Object.fromEntries(inv.project_lines.map(line=>[line.project_number,line.work_hours]))} invoiceRates={editId===inv.id?Object.fromEntries(editNumbers.map(n=>[n,editLines[n]?.hourly_rate||null])):Object.fromEntries(inv.project_lines.map(line=>[line.project_number,line.hourly_rate]))} comparison={editId===inv.id?undefined:review}/>} 
     {canEdit&&editId===inv.id&&<div className="invoiceProjectEditor">

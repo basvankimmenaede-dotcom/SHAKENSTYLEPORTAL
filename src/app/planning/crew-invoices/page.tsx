@@ -13,7 +13,9 @@ import {loadCrewInvoiceComparisons} from '@/lib/invoice-comparison-loader';
 import InvoiceSupplierQuickAdd from '@/components/InvoiceSupplierQuickAdd';
 import InvoiceManualSupplierAdd from '@/components/InvoiceManualSupplierAdd';
 import InvoiceInboxSync from '@/components/InvoiceInboxSync';
-import type {InvoiceSupplier} from '@/lib/invoice-suppliers';
+import {categoryLabel,type InvoiceSupplier} from '@/lib/invoice-suppliers';
+import {officeSuppliers,officeCategories} from '@/lib/invoice-office-server';
+import {matchSupplier,readSupplierEvidence} from '@/lib/invoice-supplier-recognition';
 import {auditInvoiceText,auditedProjectValues,type InvoiceLineAudit} from '@/lib/invoice-line-audit';
 import type {InvoiceProjectLine} from '@/lib/invoice-project-recognition';
 function auditedClaims(rows:unknown,audit:InvoiceLineAudit):InvoiceProjectLine[]{
@@ -31,7 +33,7 @@ function auditedClaims(rows:unknown,audit:InvoiceLineAudit):InvoiceProjectLine[]
 
 export const dynamic='force-dynamic';
 const PAGE_SIZE=25;
-const INVOICE_FIELDS='id,crew_member_id,supplier_id,cost_category,invoice_number,invoice_date,total_amount,status,correction_reason,created_at,updated_at,approved_first_by,approved_second_by,approval_policy_one,approval_policy_two,forward_to,forward_attempted_at,forwarded_at,forward_error,project_numbers,project_lines';
+const INVOICE_FIELDS='id,crew_member_id,supplier_id,cost_category,category_code,project_scope,document_kind,net_amount,vat_amount,invoice_number,invoice_date,total_amount,status,correction_reason,created_at,updated_at,approved_first_by,approved_second_by,approval_policy_one,approval_policy_two,forward_to,forward_attempted_at,forwarded_at,forward_error,project_numbers,project_lines';
 const REVIEW_FIELDS='id,message_id,attachment_index,filename,storage_path,status,invoice_number,invoice_date,total_amount,supplier_name,ai_fields,detected_emails,text_preview,processing_provider,processed_at,suggested_crew_member_id,match_strength,match_reason,extraction_notes,linked_invoice_id,project_numbers,project_lines';
 type Query={view?:string;page?:string;inboxPage?:string;q?:string;invoice?:string};
 function pager(view:string,page:number,count:number,other:string=''){
@@ -54,19 +56,18 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const search=(query.q||'').replace(/[^\p{L}\p{N}\s._-]/gu,'').trim().slice(0,65);
  const db=createAdminClient();
  if(targetId){const {data:target,error}=await db.from('crew_invoices').select('status').eq('id',targetId).maybeSingle();if(error)throw new Error('Factuurlink kon niet worden gecontroleerd.');if(target)view=['approved','rejected'].includes(target.status)?'archive':'approve';}
- const [config,approvers,membersResult,suppliersResult,imapResult,openCount,archiveCount,inboxCount]=await Promise.all([
+ const [config,approvers,membersResult,allSuppliers,imapResult,openCount,archiveCount,inboxCount,categories]=await Promise.all([
   getInvoiceProcessingSettings(),listEligibleApprovers(),
   db.from('crew_portal_members').select('id,full_name,email,rentman_email,login_email_override,company_name,company_alias,invoice_email,portal_deleted'),
-  db.from('invoice_suppliers').select('id,company_name,contact_email,default_cost_category').eq('active',true).order('company_name'),
+  officeSuppliers(db),
   db.from('invoice_imap_settings').select('username,enabled,tested_at,last_sync_at,last_sync_result').eq('id',1).maybeSingle(),
   db.from('crew_invoices').select('id',{count:'exact',head:true}).in('status',['received','in_review','correction_sending','correction_needed']),
   db.from('crew_invoices').select('id',{count:'exact',head:true}).in('status',['approved','rejected']),
-  db.from('invoice_inbox_messages').select('id',{count:'exact',head:true}).is('archived_at',null)
+  db.from('invoice_inbox_messages').select('id',{count:'exact',head:true}).is('archived_at',null),officeCategories(db)
  ]);
  if(membersResult.error)throw new Error('Crewaccounts konden niet worden geladen.');
- if(suppliersResult.error)throw new Error('Leveranciers konden niet worden geladen.');
- const suppliers=(suppliersResult.data||[]) as InvoiceSupplier[];
- const supplierNames=new Map(suppliers.map(item=>[item.id,item.company_name]));
+ const suppliers=allSuppliers.filter(s=>s.active!==false);
+ const supplierNames=new Map(allSuppliers.map(item=>[item.id,item.company_name]));
  const members=(membersResult.data||[]).filter(m=>!m.portal_deleted).map(m=>({
   id:m.id,full_name:m.full_name,company_name:m.company_name||null,
   company_alias:m.company_alias||null,invoice_email:m.invoice_email||null,
@@ -77,7 +78,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   [m.full_name,m.company_name||'',m.company_alias||''].some(s=>s.toLowerCase().includes(search.toLowerCase()))).map(m=>m.id):[];
  const searchClauses=['invoice_number.ilike.%'+search+'%'];
  if(/^\d{4,8}$/.test(search))searchClauses.push('project_numbers.cs.{'+search+'}');
- const matchingSuppliers=suppliers.filter(s=>search&&s.company_name.toLowerCase().includes(search.toLowerCase())).map(s=>s.id);
+ const matchingSuppliers=allSuppliers.filter(s=>search&&[s.company_name,...(s.aliases||[]),s.kvk_number||'',s.vat_number||''].some(x=>x.toLowerCase().includes(search.toLowerCase()))).map(s=>s.id);
  if(matchingSuppliers.length)searchClauses.push('supplier_id.in.('+matchingSuppliers.join(',')+')');
  if(matchingCrew.length)searchClauses.push('crew_member_id.in.('+matchingCrew.join(',')+')');
  const searchClause=searchClauses.join(',');
@@ -113,7 +114,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  if(invoicesResult.error||inboxResult?.error||archivedEmailsResult?.error)
   throw new Error('Het factuuroverzicht kon niet volledig worden geladen.');
  type RawInvoice={
-  id:string;crew_member_id:string|null;supplier_id:string|null;cost_category:string|null;invoice_number:string;total_amount:number|null;status:string;
+  id:string;crew_member_id:string|null;supplier_id:string|null;cost_category:string|null;category_code:string|null;project_scope:string|null;document_kind:string;net_amount:number|null;vat_amount:number|null;invoice_number:string;total_amount:number|null;status:string;
   correction_reason:string|null;invoice_date:string|null;created_at:string;updated_at:string;approved_first_by:string|null;approved_second_by:string|null;
   approval_policy_one:string|null;approval_policy_two:string|null;forward_to:string|null;
   forward_attempted_at:string|null;forwarded_at:string|null;forward_error:string|null;
@@ -159,6 +160,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   if(storedValid&&fresh.suggestedCrewMemberId&&fresh.suggestedCrewMemberId!==e.suggested_crew_member_id)return [e.id,{suggestedCrewMemberId:null,strength:'ambiguous',reason:'Eerdere en actuele herkenning verschillen; bevestig de bartender.'}] as const;
   return [e.id,fresh] as const;
  }));
+ const supplierMatches=new Map((openPdfs.data||[]).map(e=>{const fields=(e.ai_fields||{}) as Record<string,{value?:string}>;return [e.id,matchSupplier(readSupplierEvidence(String(e.text_preview||''),e.supplier_name,fields.supplier_email?.value||null),allSuppliers,Boolean(effectiveMatches.get(e.id)?.suggestedCrewMemberId))] as const;}));
  const pendingForComparison=(openPdfs.data||[])
   .filter(e=>!e.linked_invoice_id&&effectiveMatches.get(e.id)?.suggestedCrewMemberId&&Array.isArray(e.project_numbers)&&e.project_numbers.length)
   .map(e=>({
@@ -171,9 +173,9 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
    id:i.id,crew_member_id:i.crew_member_id!,project_numbers:i.project_numbers,project_lines:i.project_lines
   })),...pendingForComparison
  ]);
- const historyById=await loadInvoiceHistoryBatch(db,[...rawInvoices.map(inv=>({id:inv.id,crew_member_id:inv.crew_member_id,supplier_id:inv.supplier_id,invoice_number:inv.invoice_number,total_amount:inv.total_amount,project_numbers:inv.project_numbers})),...(openPdfs.data||[]).filter(e=>!e.linked_invoice_id).map(e=>{const crew=effectiveMatches.get(e.id)?.suggestedCrewMemberId||null;const supplier=crew?null:suppliers.find(s=>s.company_name.trim().toLowerCase()===String(e.supplier_name||'').trim().toLowerCase())?.id||null;return {id:String(e.id),crew_member_id:crew,supplier_id:supplier,invoice_number:e.invoice_number,total_amount:auditMap.get(e.id)?.verifiedTotal?auditMap.get(e.id)?.gross:e.total_amount,project_numbers:e.project_numbers||[]};})]);
+ const historyById=await loadInvoiceHistoryBatch(db,[...rawInvoices.map(inv=>({id:inv.id,crew_member_id:inv.crew_member_id,supplier_id:inv.supplier_id,invoice_number:inv.invoice_number,total_amount:inv.total_amount,project_numbers:inv.project_numbers})),...(openPdfs.data||[]).filter(e=>!e.linked_invoice_id).map(e=>{const crew=effectiveMatches.get(e.id)?.suggestedCrewMemberId||null;const supplier=crew?null:supplierMatches.get(e.id)?.id||null;return {id:String(e.id),crew_member_id:crew,supplier_id:supplier,invoice_number:e.invoice_number,total_amount:auditMap.get(e.id)?.verifiedTotal?auditMap.get(e.id)?.gross:e.total_amount,project_numbers:e.project_numbers||[]};})]);
  const allMapped=rawInvoices.map(inv=>({
-  ...inv,history_count:historyById.get(inv.id)?.length||0,project_numbers:inv.project_numbers||[],
+  ...inv,category_label:categoryLabel(categories,inv.category_code,inv.crew_member_id?'personeel':inv.cost_category),history_count:historyById.get(inv.id)?.length||0,project_numbers:inv.project_numbers||[],
   project_lines:Array.isArray(inv.project_lines)?inv.project_lines:[],
   extraction_id:linkedMap.get(inv.id)||null,
   billing_item_id:billingMap.get(inv.id)||null,
@@ -208,7 +210,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   const grossMismatch=auditedGross!==null&&storedGross!==null&&Math.abs(auditedGross-storedGross)>0.02;
   const visibleGross=auditedGross??storedGross;
   const match=effectiveMatches.get(e.id)!;
-  const supplier=suppliers.find(s=>s.company_name.trim().toLowerCase()===String(e.supplier_name||'').trim().toLowerCase());
+  const supplier=suppliers.find(s=>s.id===supplierMatches.get(e.id)?.id);
   const duplicateCandidates=registeredInvoices.filter(row=>(match.suggestedCrewMemberId?row.crew_member_id===match.suggestedCrewMemberId: supplier?row.supplier_id===supplier.id:false)&&String(row.invoice_number).trim().toLowerCase()===String(e.invoice_number||'').trim().toLowerCase());
   const exact=duplicateCandidates.find(row=>row.status!=='rejected'&&e.invoice_date===row.invoice_date
    &&visibleGross!==null&&row.total_amount!==null
@@ -221,7 +223,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     names.get(existing.crew_member_id||'')||'Bartender',
    project_numbers:existing.project_numbers||[],crew_member_id:existing.crew_member_id||null,supplier_id:existing.supplier_id||null,exact_match:Boolean(exact)
   }:null;
-  return {...safe,total_amount:visibleGross,
+  return {...safe,supplier_match:supplierMatches.get(e.id),total_amount:visibleGross,
    recognition_total_amount:grossMismatch?storedGross:null,
    recognition_method:(e.ai_fields as Record<string,{value?:string}>|null)?.recognition_method?.value||null,existing_invoice:existingInvoice,history_count:historyById.get(e.id)?.length||0,suggested_crew_member_id:match.suggestedCrewMemberId,
    match_strength:match.strength,match_reason:match.reason,
@@ -261,7 +263,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   {targetId&&<div className="invoiceListToolbar"><Link className="button secondary" href={'/planning/crew-invoices?view='+view}>Alle facturen bekijken</Link></div>}
   <details className="invoiceOfficeTools">
    <summary>Handmatig toevoegen</summary>
-   <div className="invoiceManualActions"><InvoiceSupplierQuickAdd canManage={canManage}/><InvoiceManualSupplierAdd suppliers={suppliers} canManage={canManage}/></div>
+   <div className="invoiceManualActions"><InvoiceSupplierQuickAdd canManage={canManage}/><InvoiceManualSupplierAdd suppliers={suppliers} categories={categories} canManage={canManage}/></div>
   </details>
   {view==='archive'?<>
    <div className="invoiceSectionHeader"><h2>Afgehandelde en afgekeurde facturen</h2>
@@ -284,7 +286,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     <div className="invoiceSectionHeader"><h2>Binnengekomen facturen</h2>
      <span>{inboxResult?.count||0} openstaand</span></div>
     <InvoiceInboxReview emails={emailRows.map(m=>({...m,attachments:Array.isArray(m.attachments)?m.attachments as {filename:string;path:string;size:number}[]:[]}))}
-     extractions={extractRows} reviews={(attachmentReviews.data||[]) as import('@/components/InvoiceAttachmentDecision').AttachmentReview[]} members={members} suppliers={suppliers} canManage={canManage}/>
+     extractions={extractRows} reviews={(attachmentReviews.data||[]) as import('@/components/InvoiceAttachmentDecision').AttachmentReview[]} members={members} suppliers={suppliers} categories={categories} canManage={canManage}/>
     {inboxPage>1||((inboxResult?.count||0)>PAGE_SIZE)?<div className="invoicePageNav">
      <span>Pagina {inboxPage} van {Math.ceil((inboxResult?.count||0)/PAGE_SIZE)||1}</span>
      {inboxPage>1&&<Link className="button secondary" href={'?view=open&inboxPage='+(inboxPage-1)+searchQuery}>Vorige e-mails</Link>}

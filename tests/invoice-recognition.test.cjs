@@ -14,6 +14,7 @@ function loadTypeScriptModule(file){
  const context={module:{exports:exported},exports:exported,require:(name)=>{
   if(name==='server-only')return {};
   if(name==='./invoice-line-audit')return loadTypeScriptModule('src/lib/invoice-line-audit.ts');
+  if(name==='./invoice-suppliers')return loadTypeScriptModule('src/lib/invoice-suppliers.ts');
   if(name==='./invoice-identity')return loadTypeScriptModule('src/lib/invoice-identity.ts');
   if(name==='./local-invoice-reader')return loadTypeScriptModule('src/lib/local-invoice-reader.ts');
   return require(name);
@@ -1249,4 +1250,20 @@ test('Both approval and live project panel resolve historical agreed rates witho
  assert.match(ui,/compareInvoiceRate\(agreement,invoiceRates\[number\]\)/);
  assert.match(details,/missing_assignment'\)return 'Shiftrapport ontbreekt'/);
  assert.doesNotMatch(details,/return 'Geen dienst'/);
+});
+
+test('Supplier recognition uses legal identity and confirmed aliases, not partial names',()=>{
+ const {matchSupplier,readSupplierEvidence}=loadTypeScriptModule('src/lib/invoice-supplier-recognition.ts');
+ const suppliers=[{id:'one',company_name:'Example Drinks BV',aliases:['Example Bar'],kvk_number:'12345678',active:true},{id:'two',company_name:'Example Logistics',kvk_number:'87654321',active:true}];
+ const e=readSupplierEvidence('Example Drinks BV\nKvK: 12345678\nInvoice 12','Example Bar',null);
+ assert.equal(matchSupplier(e,suppliers,false).id,'one');
+ assert.equal(matchSupplier({...e,kvk:'87654321'},suppliers,false).status,'conflict');
+ assert.equal(matchSupplier({...e,kvk:'',name:'Example'},suppliers,false).status,'unknown');
+ assert.equal(matchSupplier(e,suppliers,true).status,'conflict');
+ assert.equal(matchSupplier(e,[{...suppliers[0],active:false}],false).status,'possible');
+});
+test('Bank account changes use mod97 validation',()=>{
+ const {validIban}=loadTypeScriptModule('src/lib/invoice-suppliers.ts');
+ assert.equal(validIban('NL91 ABNA 0417 1643 00'),true);
+ assert.equal(validIban('NL91 ABNA 0417 1643 01'),false);
 });

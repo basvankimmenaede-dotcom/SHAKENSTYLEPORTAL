@@ -15,7 +15,7 @@ const possibleNumbers=(text:string,filename:string):string[]=>{
  return [...out].slice(0,8);
 };
 /** Fetch at most a handful of verified project numbers. Unverified tokens are never accepted. */
-async function lookupRentmanProjectNumber(projectNumber:string):Promise<CrewProjectCatalogRow|null>{
+export async function lookupRentmanProjectNumber(projectNumber:string):Promise<CrewProjectCatalogRow|null>{
  if(!numberPattern.test(projectNumber)||!process.env.RENTMAN_API_TOKEN)return null;
  try{
   const qs=new URLSearchParams({fields:'id,number,name',number:projectNumber,limit:'5'});
@@ -65,4 +65,15 @@ export async function updateCrewProjectCatalogFromPlanning(projects:RentmanPlann
   if(error)throw new Error('Projectnummers konden niet worden gesynchroniseerd.');
  }
  return rows.length;
+}
+
+/** Resolve all project references before saving a purchase document. */
+export async function ensureInvoiceProjects(numbers:string[]){
+ if(!numbers.length)return true;
+ const db=createAdminClient();const {data,error}=await db.from('crew_invoice_project_catalog').select('project_number').in('project_number',numbers);
+ if(error)return false;const known=new Set((data||[]).map(x=>x.project_number));
+ const missing=numbers.filter(n=>!known.has(n));if(!missing.length)return true;
+ const results=await Promise.all(missing.map(lookupRentmanProjectNumber));if(results.some(x=>!x))return false;
+ const {error:saveError}=await db.from('crew_invoice_project_catalog').upsert(results.map(x=>({...x!,updated_at:new Date().toISOString()})),{onConflict:'rentman_project_id'});
+ return !saveError;
 }

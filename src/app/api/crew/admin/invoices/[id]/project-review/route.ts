@@ -2,6 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {createClient} from '@/lib/supabase/server';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
+import {ensureInvoiceProjects} from '@/lib/invoice-project-directory';
 export const runtime='nodejs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 /**
@@ -44,8 +45,9 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  if(loadError||!invoice)return NextResponse.json({error:'Factuur niet gevonden.'},{status:404});
  if(!['received','in_review'].includes(invoice.status)||invoice.approved_first_by||invoice.approved_second_by||invoice.forward_attempted_at)
   return NextResponse.json({error:'Projectgegevens kunnen niet meer worden gewijzigd nadat de goedkeuring is begonnen.'},{status:409});
+ if(!await ensureInvoiceProjects(numbers))return NextResponse.json({error:'Niet alle projectnummers zijn bevestigd in Rentman.'},{status:400});
  const {data:updated,error}=await db.from('crew_invoices').update({
-  project_numbers:numbers,project_lines:invoice.supplier_id?[]:lines,updated_at:new Date().toISOString()
+  project_numbers:numbers,project_scope:numbers.length?'project':'pending',project_lines:invoice.supplier_id?[]:lines,updated_at:new Date().toISOString()
  }).eq('id',id).in('status',['received','in_review']).is('approved_first_by',null).is('approved_second_by',null)
   .select('id').maybeSingle();
  if(error||!updated)return NextResponse.json({error:'Projectgegevens konden niet worden opgeslagen. Vernieuw de pagina.'},{status:409});

@@ -4,6 +4,8 @@ import {createClient} from '@/lib/supabase/server';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
 import {INVOICE_SUPPLIER_CATEGORIES} from '@/lib/invoice-suppliers';
+import {ensureInvoiceProjects} from '@/lib/invoice-project-directory';
+import {resolveOfficeCategory} from '@/lib/invoice-office-server';
 
 export const runtime='nodejs';
 export const maxDuration=60;
@@ -83,8 +85,11 @@ export async function POST(request:NextRequest){
   return NextResponse.json({error:'Dit is geen geldig PDF-bestand.'},{status:400});
  const {data:claimed}=await db.from('invoice_inbox_messages').select('id').eq('id',uploadId).maybeSingle();
  if(claimed)return NextResponse.json({error:'Deze PDF is al geregistreerd.'},{status:409});
+ if(project&&!await ensureInvoiceProjects([project]))return NextResponse.json({error:'Projectnummer niet bevestigd in Rentman.'},{status:400});
+ const officeCategory=await resolveOfficeCategory(db,body.categoryCode,category);
+ if(!officeCategory)return NextResponse.json({error:'Kies een actieve kostencategorie.'},{status:400});
  const {data:invoice,error:invoiceError}=await db.from('crew_invoices').insert({
-  supplier_id:supplierId,crew_member_id:null,cost_category:category,invoice_number:number,
+  supplier_id:supplierId,crew_member_id:null,cost_category:officeCategory.legacy_code,category_code:officeCategory.code,invoice_number:number,document_kind:receipt?'receipt':'invoice',project_scope:project?'project':body.projectScope==='general'?'general':'pending',
   invoice_date:date||null,total_amount:amount,status:'received',document_path:path,
   project_numbers:project?[project]:[],project_lines:[]
  }).select('id').single();

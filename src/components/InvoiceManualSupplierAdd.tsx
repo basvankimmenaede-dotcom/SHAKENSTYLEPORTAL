@@ -3,15 +3,17 @@ import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {createClient} from '@/lib/supabase/client';
 import {recognizeReceiptText} from '@/lib/receipt-recognition';
-import {INVOICE_SUPPLIER_CATEGORIES,INVOICE_COST_CATEGORY_LABELS,type InvoiceSupplier} from '@/lib/invoice-suppliers';
+import {type InvoiceCategory,type InvoiceSupplier} from '@/lib/invoice-suppliers';
+import InvoiceCategorySelect from './InvoiceCategorySelect';
+import InvoiceSupplierEditor from './InvoiceSupplierEditor';
+import {matchSupplier,readSupplierEvidence} from '@/lib/invoice-supplier-recognition';
 
-type Props={suppliers:InvoiceSupplier[];canManage:boolean};
+type Props={suppliers:InvoiceSupplier[];categories:InvoiceCategory[];canManage:boolean};
 type ApiResult={ok?:boolean;path?:string;token?:string;uploadId?:string;message?:string;error?:string;code?:string};
 type ApiError=Error&{code?:string};
 const MAX_BYTES=15*1024*1024;
 const isImage=(file:File)=>/^(image\/jpeg|image\/png)$/.test(file.type)||/\.(jpe?g|png)$/i.test(file.name);
 const isPdf=(file:File)=>file.type==='application/pdf'||/\.pdf$/i.test(file.name);
-function supplierKey(value:string){return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');}
 async function receiptId(file:File):Promise<string>{
  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
  return 'BON-'+Array.from(new Uint8Array(digest)).slice(0,12).map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
@@ -33,10 +35,12 @@ async function pdfForUpload(file:File):Promise<File>{
  const safeName=file.name.replace(/\.[^.]+$/,'').replace(/[^a-z0-9_-]/gi,'-').slice(0,60);
  return new File([new Uint8Array(pdfBytes).slice().buffer],(safeName||'Bon')+'.pdf',{type:'application/pdf'});
 }
-export default function InvoiceManualSupplierAdd({suppliers,canManage}:Props){
+export default function InvoiceManualSupplierAdd({suppliers,categories,canManage}:Props){
  const router=useRouter();
  const [open,setOpen]=useState(false);
  const [supplierId,setSupplierId]=useState('');
+ const [added,setAdded]=useState<InvoiceSupplier|null>(null);const [createSupplier,setCreateSupplier]=useState(false);const [projectScope,setProjectScope]=useState('pending');
+ const choices=[...suppliers.filter(s=>s.active!==false),...(added&&!suppliers.some(s=>s.id===added.id)?[added]:[])];
  const [category,setCategory]=useState('overig');
  const [number,setNumber]=useState('');
  const [date,setDate]=useState('');
@@ -90,12 +94,8 @@ export default function InvoiceManualSupplierAdd({suppliers,canManage}:Props){
    setVatLines(result.vatLines);
    if(result.date)setDate(result.date);
    if(result.total!==null)setAmount(result.total.toFixed(2));
-   const key=supplierKey(result.supplierName||'');
-   const matched=key.length>3?suppliers.find(s=>{
-    const k=supplierKey(s.company_name);
-    return k===key||k.includes(key)||key.includes(k);
-   }):undefined;
-   if(matched){setSupplierId(matched.id);setCategory(matched.default_cost_category);}
+   const match=matchSupplier(readSupplierEvidence(text,result.supplierName||null,null),choices,false);
+   const matched=choices.find(s=>s.id===match.id);if(matched){setSupplierId(matched.id);setCategory(matched.default_category_code||matched.default_cost_category);}
    setOcrStatus(text.trim()?'ready':'failed');
   }catch(e){
    if(scanId===latestScan.current){
@@ -136,7 +136,7 @@ export default function InvoiceManualSupplierAdd({suppliers,canManage}:Props){
     .uploadToSignedUrl(prepared.path,prepared.token,pdf,{contentType:'application/pdf'});
    if(uploaded.error)throw new Error('Uploaden is mislukt: '+uploaded.error.message);
    const payload={
-    uploadId:prepared.uploadId,supplierId,costCategory:category,
+    uploadId:prepared.uploadId,supplierId,costCategory:categories.find(c=>c.code===category)?.legacy_code||'overig',categoryCode:category,projectScope,
     invoiceNumber,invoiceDate:date,totalAmount:Number(amount),projectNumber:project.trim(),
     sourceType:receiptMode?'receipt':'invoice',ocrText:receiptMode?ocrText:''
    };
@@ -171,14 +171,12 @@ export default function InvoiceManualSupplierAdd({suppliers,canManage}:Props){
        onChange={e=>setReceiptMode(e.target.checked)}/> Kassabon zonder factuurnummer</span></label>
      <label>Leverancier<select className="select" value={supplierId} disabled={busy} onChange={e=>{
       const id=e.target.value;setSupplierId(id);
-      setCategory(suppliers.find(s=>s.id===id)?.default_cost_category||'overig');
+      const selected=choices.find(s=>s.id===id);setCategory(selected?.default_category_code||selected?.default_cost_category||'overig');
      }}>
       <option value="">Kies leverancier</option>
-      {suppliers.map(s=><option key={s.id} value={s.id}>{s.company_name}</option>)}
+      {choices.map(s=><option key={s.id} value={s.id}>{s.company_name}</option>)}
      </select></label>
-     <label>Kostensoort<select className="select" value={category} disabled={busy} onChange={e=>setCategory(e.target.value)}>
-      {INVOICE_SUPPLIER_CATEGORIES.map(key=><option key={key} value={key}>{INVOICE_COST_CATEGORY_LABELS[key]}</option>)}
-     </select></label>
+     <label>Kostensoort<InvoiceCategorySelect categories={categories} value={category} onChange={setCategory} disabled={busy}/></label>
      <label>{receiptMode?'Bonreferentie (optioneel)':'Factuurnummer'}
       <input className="input" maxLength={64} value={number} disabled={busy}
        placeholder={receiptMode?'Automatisch bon-ID bij opslaan':'Bijv. F2026-134'} onChange={e=>setNumber(e.target.value)}/></label>
@@ -191,6 +189,9 @@ export default function InvoiceManualSupplierAdd({suppliers,canManage}:Props){
       <input className="input" placeholder="Bijv. 11065" value={project} disabled={busy}
        onChange={e=>setProject(e.target.value)}/></label>
     </div>
+    {!supplierId&&<button className="button secondary" type="button" onClick={()=>setCreateSupplier(true)}>+ Leverancier toevoegen</button>}
+    {createSupplier&&<InvoiceSupplierEditor categories={categories} evidence={readSupplierEvidence(ocrText,detectedSupplier,null)} onSaved={s=>{setAdded(s);setSupplierId(s.id);setCategory(s.default_category_code||s.default_cost_category);setCreateSupplier(false);}} onCancel={()=>setCreateSupplier(false)}/>}
+    {!project.trim()&&<label>Projecttoewijzing<select className="select" value={projectScope} onChange={e=>setProjectScope(e.target.value)}><option value="pending">Project nog te bepalen</option><option value="general">Algemene kosten</option></select></label>}
     {ocrStatus!=='idle'&&<p className="invoiceManualOcrStatus" role="status">
      {ocrStatus==='reading'?'Foto wordt uitgelezen… Dit kan bij de eerste keer iets langer duren.':
       ocrStatus==='failed'?'De foto kon niet automatisch worden uitgelezen. Vul de velden handmatig in.':

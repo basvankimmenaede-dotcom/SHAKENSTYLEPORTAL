@@ -4,6 +4,7 @@ import {createClient} from '@/lib/supabase/server';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
 import {archiveInvoiceEmailWhenReviewed} from '@/lib/invoice-attachment-review';
+import {ensureInvoiceProjects} from '@/lib/invoice-project-directory';
 
 export const runtime='nodejs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
@@ -64,6 +65,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
  const linkedInvoiceId=typeof body?.linkedInvoiceId==='string'?body.linkedInvoiceId:'';
  if((project&&!/^\d{4,8}$/.test(project))||date===false||amount!==null&&(!Number.isFinite(amount)||amount<0||amount>1000000))
   return NextResponse.json({error:'Controleer projectnummer, datum en bonbedrag.'},{status:400});
+ if(kind==='receipt'&&project&&!await ensureInvoiceProjects([project]))return NextResponse.json({error:'Projectnummer niet bevestigd in Rentman.'},{status:400});
  if(kind==='receipt'&&(!merchant||amount===null))
   return NextResponse.json({error:'Vul voor het bonnetje een winkel en een bonbedrag in.'},{status:400});
  if(kind==='ignored'&&note.length<5)

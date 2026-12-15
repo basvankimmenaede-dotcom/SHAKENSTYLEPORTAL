@@ -5,6 +5,9 @@ import {createAdminClient} from '@/lib/supabase/admin';
 import {getUserPermissionLevel,permissionAtLeast} from '@/lib/auth';
 import {processInvoiceMessage} from '@/lib/invoice-pdf-extraction';
 import {INVOICE_SUPPLIER_CATEGORIES} from '@/lib/invoice-suppliers';
+import {ensureInvoiceProjects} from '@/lib/invoice-project-directory';
+import {resolveOfficeCategory} from '@/lib/invoice-office-server';
+import {auditInvoiceText} from '@/lib/invoice-line-audit';
 import {loadInvoiceHistory} from '@/lib/invoice-history-server';
 import {historyWarning,historyInvoiceUrl} from '@/lib/invoice-history';
 import {archiveInvoiceEmailWhenReviewed} from '@/lib/invoice-attachment-review';
@@ -108,7 +111,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   if(chosenLines.some(line=>[line.work_hours,line.hourly_rate,line.travel_hours,line.expenses_amount].some(v=>typeof v==='number'&&!Number.isFinite(v)))||chosenLines.some(line=>line.hourly_rate!==null&&line.hourly_rate>999))
    return NextResponse.json({error:'Controleer de opgegeven projecturen en onkosten.'},{status:400});
   const [{data:extraction},{data:member},{data:supplier}]=await Promise.all([
-   admin.from('invoice_pdf_extractions').select('id,message_id,storage_path,status,linked_invoice_id').eq('id',extractionId).eq('message_id',id).maybeSingle(),
+   admin.from('invoice_pdf_extractions').select('id,message_id,storage_path,status,linked_invoice_id,text_preview').eq('id',extractionId).eq('message_id',id).maybeSingle(),
    partyType==='crew'?admin.from('crew_portal_members').select('id,portal_deleted').eq('id',memberId).maybeSingle():Promise.resolve({data:null}),
    partyType==='supplier'?admin.from('invoice_suppliers').select('id,active').eq('id',supplierId).maybeSingle():Promise.resolve({data:null})
   ]);
@@ -150,10 +153,17 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
     }
    }
   }
+  if(!await ensureInvoiceProjects(selectedNumbers))return NextResponse.json({error:'Niet alle projectnummers zijn bevestigd in Rentman. Controleer ze of laat ze voorlopig leeg.'},{status:400});
+  const officeCategory=partyType==='supplier'?await resolveOfficeCategory(admin,body.categoryCode,costCategory):null;
+  if(partyType==='supplier'&&!officeCategory)return NextResponse.json({error:'Kies een actieve kostencategorie.'},{status:400});
+  const amounts=auditInvoiceText(String(extraction.text_preview||''),selectedNumbers,amount);
+  const verified=amounts.verifiedTotal&&amounts.gross!==null&&Math.abs(amounts.gross-amount)<=0.01;
   const {data:invoice,error:insertError}=await admin.from('crew_invoices').insert({
    crew_member_id:partyType==='crew'?memberId:null,
    supplier_id:partyType==='supplier'?supplierId:null,
-   cost_category:partyType==='supplier'?costCategory:null,
+   cost_category:officeCategory?.legacy_code||null,category_code:officeCategory?.code||null,
+   project_scope:selectedNumbers.length?'project':partyType==='supplier'&&body.projectScope==='general'?'general':'pending',
+   net_amount:verified?amounts.net:null,vat_amount:verified?amounts.vat:null,amounts_source:verified?'verified_pdf':null,
    invoice_number:invoiceNumber,invoice_date:invoiceDate||null,
    total_amount:amount,status:'received',document_path:extraction.storage_path,
    project_numbers:selectedNumbers,project_lines:partyType==='crew'?chosenLines:[]
