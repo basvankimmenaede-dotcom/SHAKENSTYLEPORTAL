@@ -1,0 +1,11 @@
+'use client';
+import {useEffect,useState} from 'react';
+import Link from 'next/link';
+import {FileText,RefreshCw} from 'lucide-react';
+import {archiveStatusLabel} from '@/lib/invoice-archive-v2';
+type Doc={id:string;name:string;number:string|null;date:string|null;status:string;kind:string;category:string;multipleProjects:boolean;url:string};
+export default function BillingPurchaseDocuments({id}:{id:string}){
+ const [rows,setRows]=useState<Doc[]|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
+ useEffect(()=>{const c=new AbortController();fetch('/api/planning/billing/purchase-documents/'+encodeURIComponent(id),{cache:'no-store',signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||'Laden mislukt');if(!c.signal.aborted){setRows(j.documents);setError('');}}).catch(e=>{if(!c.signal.aborted)setError(e.message);});return()=>c.abort();},[id,revision]);
+ return <section className="card invoicePurchaseDocuments" style={{padding:14,marginBottom:12}}><header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><strong>Inkoopdocumenten {rows?'('+rows.length+')':''}</strong><button className="button secondary" type="button" onClick={()=>setRevision(n=>n+1)} aria-label="Inkoopdocumenten vernieuwen"><RefreshCw size={15}/></button></header><p style={{fontSize:12,color:'var(--muted)'}}>Automatisch gekoppeld aan dit Rentman-project. Alleen ter inzage; geen verkoopregels of kostenberekening.</p>{error?<p role="alert">{error}</p>:rows===null?<p role="status">Laden…</p>:!rows.length?<p>Geen gekoppelde inkoopdocumenten.</p>:rows.map(d=><Link key={d.id} href={d.url} target="_blank" rel="noopener noreferrer" style={{display:'grid',gridTemplateColumns:'20px minmax(0,1fr) auto',gap:8,alignItems:'center',padding:'8px 0',borderTop:'1px solid var(--line)',fontSize:13}}><FileText size={17}/><span><strong>{d.name} {d.number||''}</strong><small style={{display:'block',color:'var(--muted)'}}>{d.category} · {d.date||'Datum onbekend'}{d.multipleProjects?' · Meerdere projecten':''}</small></span><span style={{color:d.status==='approved'?'#24683f':d.status==='rejected'?'#ad3024':'#8f5719',fontSize:11}}>{archiveStatusLabel(d.status)}</span></Link>)}</section>;
+}

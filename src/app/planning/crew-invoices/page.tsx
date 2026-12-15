@@ -14,6 +14,7 @@ import InvoiceSupplierQuickAdd from '@/components/InvoiceSupplierQuickAdd';
 import InvoiceManualSupplierAdd from '@/components/InvoiceManualSupplierAdd';
 import InvoiceInboxSync from '@/components/InvoiceInboxSync';
 import {categoryLabel,type InvoiceSupplier} from '@/lib/invoice-suppliers';
+import InvoiceOfficeV2Page from '@/components/InvoiceOfficeV2Page';
 import {officeSuppliers,officeCategories} from '@/lib/invoice-office-server';
 import {matchSupplier,readSupplierEvidence} from '@/lib/invoice-supplier-recognition';
 import {auditInvoiceText,auditedProjectValues,type InvoiceLineAudit} from '@/lib/invoice-line-audit';
@@ -35,7 +36,7 @@ export const dynamic='force-dynamic';
 const PAGE_SIZE=25;
 const INVOICE_FIELDS='id,crew_member_id,supplier_id,cost_category,category_code,project_scope,document_kind,net_amount,vat_amount,invoice_number,invoice_date,total_amount,status,correction_reason,created_at,updated_at,approved_first_by,approved_second_by,approval_policy_one,approval_policy_two,forward_to,forward_attempted_at,forwarded_at,forward_error,project_numbers,project_lines';
 const REVIEW_FIELDS='id,message_id,attachment_index,filename,storage_path,status,invoice_number,invoice_date,total_amount,supplier_name,ai_fields,detected_emails,text_preview,processing_provider,processed_at,suggested_crew_member_id,match_strength,match_reason,extraction_notes,linked_invoice_id,project_numbers,project_lines';
-type Query={view?:string;page?:string;inboxPage?:string;q?:string;invoice?:string};
+type Query={view?:string;page?:string;inboxPage?:string;q?:string;invoice?:string;[key:string]:string|undefined};
 function pager(view:string,page:number,count:number,other:string=''){
  const pages=Math.ceil(count/PAGE_SIZE);
  if(pages<2)return null;
@@ -56,6 +57,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const search=(query.q||'').replace(/[^\p{L}\p{N}\s._-]/gu,'').trim().slice(0,65);
  const db=createAdminClient();
  if(targetId){const {data:target,error}=await db.from('crew_invoices').select('status').eq('id',targetId).maybeSingle();if(error)throw new Error('Factuurlink kon niet worden gecontroleerd.');if(target)view=['approved','rejected'].includes(target.status)?'archive':'approve';}
+ if(query.view==='suppliers'||query.view==='settings'||view==='archive')return <InvoiceOfficeV2Page view={query.view==='suppliers'?'suppliers':query.view==='settings'?'settings':'archive'} query={query} canManage={canManage} isAdmin={session.profile.role==='admin'}/>;
  const [config,approvers,membersResult,allSuppliers,imapResult,openCount,archiveCount,inboxCount,categories]=await Promise.all([
   getInvoiceProcessingSettings(),listEligibleApprovers(),
   db.from('crew_portal_members').select('id,full_name,email,rentman_email,login_email_override,company_name,company_alias,invoice_email,portal_deleted'),
@@ -66,7 +68,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   db.from('invoice_inbox_messages').select('id',{count:'exact',head:true}).is('archived_at',null),officeCategories(db)
  ]);
  if(membersResult.error)throw new Error('Crewaccounts konden niet worden geladen.');
- const suppliers=allSuppliers.filter(s=>s.active!==false);
+ const suppliers=allSuppliers.filter(s=>s.active!==false).map(s=>({id:s.id,company_name:s.company_name,contact_email:s.contact_email,default_cost_category:s.default_cost_category,default_category_code:s.default_category_code,active:s.active,aliases:s.aliases,kvk_number:s.kvk_number,vat_number:s.vat_number,invoice_email:s.invoice_email}));
  const supplierNames=new Map(allSuppliers.map(item=>[item.id,item.company_name]));
  const members=(membersResult.data||[]).filter(m=>!m.portal_deleted).map(m=>({
   id:m.id,full_name:m.full_name,company_name:m.company_name||null,
@@ -86,7 +88,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  let invoicesResult:{data:Record<string,unknown>[]|null;error:unknown;count:number|null};
  let inboxResult:{data:Record<string,unknown>[]|null;error:unknown;count:number|null}|null=null;
  let archivedEmailsResult:{data:Record<string,unknown>[]|null;error:unknown}|null=null;
- if(view==='archive'){
+ if((view as InvoiceTab)==='archive'){
   const results=await Promise.all([
    invoiceQuery(['approved','rejected']).order('updated_at',{ascending:false}).range((targetId?0:page-1)*PAGE_SIZE,(targetId?1:page)*PAGE_SIZE-1),
    targetId?Promise.resolve({data:[],error:null}):db.from('invoice_inbox_messages').select('id,subject,sender,received_at,archived_at,archive_reason')
@@ -241,7 +243,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const searchQuery=search?'&q='+encodeURIComponent(search):'';
  return <main className="container invoiceOfficePage">
   <section className="hero"><div>
-   <h1>Factuurcontrole</h1>
+   <h1>Inkoopadministratie</h1>
    <p>Facturen controleren, koppelen en goedkeuren op één plek.</p>
    <p>Mailbox: <strong>{imapResult.data?.username||'Nog geen mailbox'}</strong> ·
      {imapResult.data?.enabled?' automatisch ophalen actief':' handmatig ophalen'}.</p>
@@ -265,7 +267,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
    <summary>Handmatig toevoegen</summary>
    <div className="invoiceManualActions"><InvoiceSupplierQuickAdd canManage={canManage}/><InvoiceManualSupplierAdd suppliers={suppliers} categories={categories} canManage={canManage}/></div>
   </details>
-  {view==='archive'?<>
+  {(view as InvoiceTab)==='archive'?<>
    <div className="invoiceSectionHeader"><h2>Afgehandelde en afgekeurde facturen</h2>
     <span>{invoicesResult.count||0} facturen · 25 per pagina</span></div>
    <InvoiceArchiveList invoices={archiveInvoices} highlightedInvoiceId={query.invoice||null}

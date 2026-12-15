@@ -25,6 +25,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  configuredOne:string;configuredTwo:string;configuredForwardTo:string;comparisons:Record<string,InvoiceCheck>;highlightedInvoiceId?:string|null;
 }){
  const book=useInvoiceBook();
+ const [bookReadOnly,setBookReadOnly]=useState(false);
  const [expanded,setExpanded]=useState<string|null>(highlightedInvoiceId&&invoices.some(i=>i.id===highlightedInvoiceId)?highlightedInvoiceId:null);
  const [selected,setSelected]=useState<string|null>(null);
  const [approvalConfirm,setApprovalConfirm]=useState<{id:string;differences:string[];warnings:string[]}|null>(null);
@@ -106,16 +107,16 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
  const renderedInvoices=book.active?visibleInvoices.filter(inv=>inv.id===book.current):visibleInvoices;
  if(!visibleInvoices.length&&!book.active)return <p className="invoiceQueueEmpty">Geen openstaande facturen</p>;
  const content=<div className="stack invoiceApprovalList">
-  {!book.active&&<div className="invoiceListToolbar"><InvoiceBookStart count={bookEligible.length} label="Start goedkeuringsronde" onClick={()=>book.start(bookEligible.map(inv=>inv.id))}/></div>}
+  {!book.active&&<div className="invoiceListToolbar invoiceV2Inline"><InvoiceBookStart count={bookEligible.length} label="Start goedkeuringsronde" onClick={()=>{setBookReadOnly(false);book.start(bookEligible.map(inv=>inv.id));}}/><button className="button secondary" type="button" onClick={()=>{setBookReadOnly(true);book.start(visibleInvoices.map(inv=>inv.id));}}>Factuurboek bekijken</button><small>Nog door jou: {bookEligible.length} · Overige openstaande: {visibleInvoices.length-bookEligible.length}</small></div>}
   {!book.active&&<div className="invoiceListHead"><span>Bartender / leverancier</span><span>Project · uren</span><span>Bedrag</span><span>Controle · akkoord</span><span/></div>}
   {(error||notice)&&<p className={'invoiceProcessMessage '+(error?'error':'success')} role={error?'alert':'status'}>{error||notice}</p>}
   {!ready&&<div className="notice">Stel eerst twee goedkeurders en het boekhoudadres in bij <Link href="/planning/instellingen/factuurverwerking">Factuurverwerking</Link>.</div>}
   {renderedInvoices.map(inv=>{
    const first=inv.approved_first_by,second=inv.approved_second_by;
    const approverIds=[inv.approval_policy_one||configuredOne,inv.approval_policy_two||configuredTwo];
-   const allowed=canManage&&ready&&approverIds.includes(currentUserId)&&!hasOwnApproval(inv,currentUserId)&&!second&&!inv.forward_attempted_at
+   const allowed=(!book.active||!bookReadOnly)&&canManage&&ready&&approverIds.includes(currentUserId)&&!hasOwnApproval(inv,currentUserId)&&!second&&!inv.forward_attempted_at
      &&['received','in_review'].includes(inv.status);
-   const canDecline=canDeclineInvoice(inv,currentUserId,canManage,configuredOne,configuredTwo);
+   const canDecline=(!book.active||!bookReadOnly)&&canDeclineInvoice(inv,currentUserId,canManage,configuredOne,configuredTwo);
    const forwarding=Boolean(second&&!inv.forwarded_at);
    const approved=inv.status==='approved'&&Boolean(inv.forwarded_at);
    const supplierInvoice=Boolean(inv.supplier_id);
@@ -123,7 +124,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
    const approvalReview=supplierInvoice?{warnings:[],differences:[]}:crewInvoiceApprovalReview(review);
    const hasDifferences=approvalReview.differences.length>0;
    const hasWarnings=approvalReview.warnings.length>0;
-   const canEdit=canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
+   const canEdit=(!book.active||!bookReadOnly)&&canManage&&['received','in_review'].includes(inv.status)&&!first&&!second&&!inv.forward_attempted_at;
    const priorInvoiceExists=Boolean(inv.history_count)||review.projects.some(p=>Boolean(p.previousInvoiceClaims?.length));
    const comparisonLabel=supplierInvoice?'Leverancier':hasDifferences?'Afwijking':
     hasWarnings?'Controle nodig':priorInvoiceExists?'Eerder gefactureerd':
@@ -198,7 +199,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     <div className="invoiceApprovalActions">
      <InvoiceBookOtherActions bookMode={book.active}>{!book.active&&inv.extraction_id&&<button className="button secondary" type="button" onClick={()=>setPreview({id:inv.extraction_id!,number:inv.invoice_number})}>PDF bekijken</button>}
      {canEdit&&editId!==inv.id&&<button className="button secondary" type="button" onClick={()=>startEdit(inv)}>Gegevens aanpassen</button>}
-     {supplierInvoice&&canManage&&<Link className="button secondary"
+     {supplierInvoice&&canManage&&(!book.active||!bookReadOnly)&&<Link className="button secondary"
       href={inv.billing_item_id?'/planning/billing/'+encodeURIComponent(inv.billing_item_id):'/planning/billing?supplierInvoice='+encodeURIComponent(inv.id)} target="_blank" rel="noopener noreferrer">
       {inv.billing_item_id?'Gekoppeld aan facturatie':'Koppelen aan handmatige factuur'}
      </Link>}</InvoiceBookOtherActions>
@@ -271,7 +272,7 @@ export default function CrewInvoiceAdminList({invoices,canManage,currentUserId,a
     </div>
   </div>}
  </div>;
- if(book.active)return <InvoiceBookFrame book={book} busy={Boolean(saving)} title={bookCurrent?bookCurrent.name+' · '+bookCurrent.invoice_number:'Goedkeuringsronde'} pdfUrl={bookCurrent?.extraction_id?'/api/crew/admin/invoice-extraction/'+encodeURIComponent(bookCurrent.extraction_id)+'/pdf':null}>
+ if(book.active)return <InvoiceBookFrame book={book} busy={Boolean(saving)} readOnly={bookReadOnly} title={bookCurrent?bookCurrent.name+' · '+bookCurrent.invoice_number:'Goedkeuringsronde'} pdfUrl={bookCurrent?.extraction_id?'/api/crew/admin/invoice-extraction/'+encodeURIComponent(bookCurrent.extraction_id)+'/pdf':null}>
   {bookCurrent?content:<p className="invoiceBookNoPdf">Deze factuur is inmiddels verwerkt of niet meer beschikbaar. Ga naar de volgende.</p>}
  </InvoiceBookFrame>;
  return content;

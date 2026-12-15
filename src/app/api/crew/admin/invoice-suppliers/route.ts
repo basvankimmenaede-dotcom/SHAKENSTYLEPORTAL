@@ -18,6 +18,7 @@ export async function POST(request:NextRequest){
  try{
   const existing=await officeSuppliers(db);const old=id?existing.find(s=>s.id===id):null;
   if(id&&!old)return NextResponse.json({error:'Leverancier niet gevonden.'},{status:404});
+  if(id&&body.expectedUpdatedAt!==old?.updated_at)return NextResponse.json({error:'Leveranciersprofiel is inmiddels gewijzigd. Vernieuw het overzicht.'},{status:409});
   const val=(key:string,max:number)=>typeof body[key]==='string'?body[key].trim().slice(0,max):'';
   const name=val('companyName',160).replace(/\s+/g,' '),contact=val('contactEmail',254).toLowerCase(),invoiceEmail=val('invoiceEmail',254).toLowerCase(),kvk=legalKey(val('kvkNumber',40)),vat=legalKey(val('vatNumber',40));
   const category=await resolveOfficeCategory(db,body.defaultCategoryCode,body.defaultCostCategory);

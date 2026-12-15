@@ -1267,3 +1267,19 @@ test('Bank account changes use mod97 validation',()=>{
  assert.equal(validIban('NL91 ABNA 0417 1643 00'),true);
  assert.equal(validIban('NL91 ABNA 0417 1643 01'),false);
 });
+
+test('Archive selection applies combined full-dataset filters and never counts a multi-project invoice twice',()=>{
+ const {parseArchiveFilters,selectArchiveRows,archiveGroup}=loadTypeScriptModule('src/lib/invoice-archive-v2.ts');
+ const base={id:'a',invoiceId:'a',kind:'invoice',party:'supplier',partyId:'supplier',name:'Example',searchText:'Alias 12345678',number:'1',invoiceDate:'2026-12-01',processedAt:'2026-12-05',status:'approved',categoryCode:'alcohol',categoryLabel:'Voorraad · Alcohol',projectNumbers:['11001','11002'],projectNames:['Party A','Party B'],projectScope:'project',gross:100};
+ const filter=parseArchiveFilters({q:'alias',status:'approved',category:'voorraad',project:'Party B',from:'2026-12-01',to:'2026-12-31',group:'project'});
+ const result=selectArchiveRows([base,{...base,id:'b',status:'rejected'},{...base,id:'c',invoiceDate:'2026-11-30'}],filter,new Set(['voorraad','alcohol']));
+ assert.equal(result.length,1);assert.equal(result[0].id,'a');assert.equal(archiveGroup(result[0],filter),'Meerdere projecten');
+});
+test('Export produces valid ZIP signatures, CRC32 and inline-string cells for untrusted text',()=>{
+ const {archiveWorkbook,zipFiles,crc32}=loadTypeScriptModule('src/lib/invoice-archive-export.ts');
+ assert.equal(crc32(Buffer.from('123456789')),0xcbf43926);
+ const zip=zipFiles([{name:'test.pdf',data:Buffer.from('abc')}]);
+ assert.equal(zip.readUInt32LE(0),0x04034b50);assert.equal(zip.readUInt32LE(zip.length-22),0x06054b50);
+ const sheet=archiveWorkbook([['Factuur','Bedrag'],['=HYPERLINK("example")',12.5]]).toString('utf8');
+ assert.match(sheet,/t="inlineStr"/);assert.match(sheet,/&quot;example&quot;/);assert.match(sheet,/<v>12.5<\/v>/);assert.doesNotMatch(sheet,/<f>/);
+});

@@ -10,7 +10,7 @@ export default function InvoiceSupplierEditor({supplier,evidence,categories,onSa
  const field=(key:keyof typeof v,label:string,maxLength=160)=><label key={key}>{label}<input className="input" value={String(v[key])} maxLength={maxLength} onChange={e=>setV(old=>({...old,[key]:e.target.value}))} disabled={busy}/></label>;
  async function save(){
   if(busy)return;setBusy(true);setError('');
-  try{const response=await fetch('/api/crew/admin/invoice-suppliers',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...v,id:supplier?.id,aliases:v.aliases.split(/\n|;/).map(s=>s.trim()).filter(Boolean),confirmBankChange:bank})});const result=await response.json();if(!response.ok||!result.supplier)throw Error(result.error||'Opslaan mislukt.');onSaved(result.supplier);router.refresh();}
+  try{const response=await fetch('/api/crew/admin/invoice-suppliers',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...v,id:supplier?.id,expectedUpdatedAt:supplier?.updated_at,aliases:v.aliases.split(/\n|;/).map(s=>s.trim()).filter(Boolean),confirmBankChange:bank})});const result=await response.json();if(!response.ok||!result.supplier)throw Error(result.error||'Opslaan mislukt.');onSaved(result.supplier);router.refresh();}
   catch(e){setError(e instanceof Error?e.message:'Opslaan mislukt.');}finally{setBusy(false);}
  }
  return <div className="invoiceSupplierAddForm invoiceV2Editor"><div className="invoiceV2Heading"><strong>{supplier?'Leverancier wijzigen':'Nieuwe leverancier'}</strong>{evidence&&<span className="invoiceV2Status pending">Voorstel uit document · controleer</span>}</div>

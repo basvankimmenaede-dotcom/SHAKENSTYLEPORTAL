@@ -5,6 +5,7 @@ import BillingChecks from './BillingChecks';
 import BillingHours from './BillingHours';
 import BillingTransport from './BillingTransport';
 import BillingReceiptReview,{type ReceiptCharge} from './BillingReceiptReview';
+import BillingPurchaseDocuments from './BillingPurchaseDocuments';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 type Line = { description: string; quantity: number; unitPrice: number; vatRate: number };
@@ -145,7 +146,7 @@ export default function BillingDraftEditor({ id, canManage }: { id: string; canM
     {!item ? <p role="status">{state}</p> : <>
       <div style={{display:'flex',justifyContent:'flex-end',marginTop:-44,marginBottom:16}}><button type="button" className="button secondary" onClick={exportPdf}>PDF downloaden / afdrukken</button></div>
       <nav aria-label="Projectafrekening navigatie" style={{display:'flex',flexWrap:'wrap',width:'fit-content',margin:'20px 0',border:'1px solid var(--border,#ddd)',borderRadius:10,overflow:'hidden'}}>
-       {([{id:'overzicht',label:'Overzicht'},{id:'personeel',label:'Personeel'},{id:'transport',label:'Transport'},{id:'materiaal',label:'Materiaal'},{id:'bonnetjes',label:'Bonnetjes'},{id:'overig',label:'Overig'}]).map(tab=><button key={tab.id} type="button" onClick={()=>navigate(tab.id)} style={{padding:'11px 18px',border:0,borderRight:'1px solid var(--border,#ddd)',background:activeTab===tab.id?'#262626':'transparent',color:activeTab===tab.id?'#fff':'inherit',cursor:'pointer',fontSize:13}}>{tab.label}</button>)}
+       {([{id:'overzicht',label:'Overzicht'},{id:'personeel',label:'Personeel'},{id:'transport',label:'Transport'},{id:'materiaal',label:'Materiaal'},{id:'bonnetjes',label:'Bonnetjes'},{id:'inkoop',label:'Inkoopdocumenten'},{id:'overig',label:'Overig'}]).map(tab=><button key={tab.id} type="button" onClick={()=>navigate(tab.id)} style={{padding:'11px 18px',border:0,borderRight:'1px solid var(--border,#ddd)',background:activeTab===tab.id?'#262626':'transparent',color:activeTab===tab.id?'#fff':'inherit',cursor:'pointer',fontSize:13}}>{tab.label}</button>)}
       </nav>
       <div className="billing-draft-layout" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(250px, 290px)', gap: 16, alignItems: 'start' }}><div style={{ minWidth: 0 }}>
       <div id="billing-overzicht" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(165px,1fr))',gap:12,marginBottom:16}}>
@@ -155,6 +156,7 @@ export default function BillingDraftEditor({ id, canManage }: { id: string; canM
       <div id="billing-transport"><BillingTransport id={id} lines={draft.lines} canManage={canManage && item.status !== 'invoiced'} onChange={lines => {setDraft(d => ({...d,lines}));setState('Niet-opgeslagen wijzigingen');}} /></div>
       <div id="billing-materiaal"><BillingProductUsage ref={productRef} id={id} canManage={canManage} locked={item.status === 'invoiced'} /></div>
       <div id="billing-bonnetjes"><BillingReceiptReview id={id} canManage={canManage && item.status !== 'invoiced'} onChange={setReceipts}/></div>
+      <div id="billing-inkoop"><BillingPurchaseDocuments id={id}/></div>
       <section id="billing-overig" className="card" style={{ padding: 16, marginBottom: 12 }}>
         <details><summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14, padding: "4px 0" }}>Overige factuurregels ({draft.lines.filter(l => l.description.trim() && !l.description.startsWith('[Transport] ')).length})</summary>
         {draft.lines.map((line, i) => line.description.startsWith('[Transport] ') ? null : <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(160px, 3fr) 85px 110px 95px auto', gap: 8, alignItems: 'end', marginBottom: 12 }}>
