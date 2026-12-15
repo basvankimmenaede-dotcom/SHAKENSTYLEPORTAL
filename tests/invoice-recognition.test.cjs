@@ -1299,3 +1299,27 @@ test('Supplier bank detail changes are warnings, never auto-populated in a propo
  const result=matchSupplier(evidence,[{id:'one',company_name:'Example Drinks BV',kvk_number:'12345678',verified_iban:'NL02ABNA0123456789',active:true}],false);
  assert.equal(result.id,'one');assert.match(result.bankWarning,/wijkt af/);assert.equal(result.evidence.ibans,undefined);
 });
+
+test('Recipient-first, column-interleaved supplier footer proposes legal IDs, contact and postal address without borrowing recipient data',()=>{
+ const {matchSupplier,readSupplierEvidence}=loadTypeScriptModule('src/lib/invoice-supplier-recognition.ts');
+ const text=['Uw referentie: Reparatie','ABC012 1,00 POLYESTER PLAMUUR 250 GR 8,48 8,48','facturen@shakenstyle.com','FACTUUR',"SHAKE 'N STYLE B.V.",'Klantweg 900','1000 AA Amsterdam','Debiteurnummer 12345','Hoofdkantoor T 030 123 45 67 (algemeen) IBAN NL91 ABNA 0417 1643 00 KvK 12345678 onderdeel van:','Voorbeeldlaan 8 T 030 123 45 68 (administratie) BIC ABNA NL 2A BTW NL 123456789B01 Voorbeeld Groep','1234 AB Utrecht E info@examplepaint.nl','Op al onze leveringen zijn voorwaarden van toepassing.','Factuurnummer 98765432','Totaalbedrag € 54,55'].join('\n');
+ const evidence=readSupplierEvidence(text,null,null);
+ assert.equal(evidence.name,'Examplepaint');assert.equal(evidence.nameSource,'domain');
+ assert.equal(evidence.kvk,'12345678');assert.equal(evidence.vat,'NL123456789B01');
+ assert.equal(evidence.address,'Voorbeeldlaan 8');assert.equal(evidence.postalCode,'1234 AB');assert.equal(evidence.city,'Utrecht');assert.equal(evidence.country,'NL');
+ assert.equal(evidence.contactEmail,'info@examplepaint.nl');assert.equal(evidence.invoiceEmail,'');assert.equal(evidence.categoryHint,'productie');assert.equal(evidence.bankAccountHint,'4300');
+ assert.equal(matchSupplier(evidence,[{id:'one',company_name:'Examplepaint',active:true}],false).status,'possible');
+ assert.equal(matchSupplier(evidence,[{id:'one',company_name:'Examplepaint',kvk_number:'12345678',active:true}],false).id,'one');
+});
+test('Do not infer a supplier from a recipient-only tax/contact block or a free email domain',()=>{
+ const {readSupplierEvidence}=loadTypeScriptModule('src/lib/invoice-supplier-recognition.ts');
+ const buyer=readSupplierEvidence("Factuur\nSHAKE 'N STYLE B.V.\nKlantweg 900\n1000 AA Amsterdam\nKvK 87654321 BTW NL 987654321B01\nE facturen@shakenstyle.com\nFactuurnummer 99",null,null);
+ assert.equal(buyer.name,'');assert.equal(buyer.kvk,'');assert.equal(buyer.vat,'');assert.equal(buyer.address,'');assert.equal(buyer.email,'');
+ const footer=readSupplierEvidence("FACTUUR\nHoofdkantoor KvK 12345678 BTW NL123456789B01\nVoorbeeldlaan 8\n1234 AB Utrecht E example@gmail.com\nFactuurnummer 99",null,null);
+ assert.equal(footer.name,'');assert.equal(footer.kvk,'12345678');
+});
+test('Conflicting footer legal identities cannot produce an automatic supplier match',()=>{
+ const {readSupplierEvidence,matchSupplier}=loadTypeScriptModule('src/lib/invoice-supplier-recognition.ts');
+ const t=['FACTUUR','Hoofdkantoor KvK 12345678 BTW NL123456789B01','Voorbeeldlaan 8','1234 AB Utrecht E info@examplepaint.nl','Factuurnummer 99','Hoofdkantoor KvK 87654321 BTW NL987654321B01','Voorbeeldweg 9','2345 CD Leiden E info@exampleother.nl','Totaalbedrag € 50'].join('\n');
+ const e=readSupplierEvidence(t,null,null);assert.ok(e.identityWarning);assert.equal(e.kvk,'');assert.equal(matchSupplier(e,[],false).status,'conflict');
+});

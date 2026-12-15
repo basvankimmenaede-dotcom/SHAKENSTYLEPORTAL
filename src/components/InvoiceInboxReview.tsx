@@ -56,7 +56,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
  const [historyMatches,setHistoryMatches]=useState<InvoiceHistoryMatch[]|null>(null);
  const [replacementConfirmed,setReplacementConfirmed]=useState(false);
  const [supplierId,setSupplierId]=useState(supplierSuggestion?.id||'');
- const [category,setCategory]=useState(supplierSuggestion?.default_category_code||supplierSuggestion?.default_cost_category||'overig');
+ const [category,setCategory]=useState(supplierSuggestion?.default_category_code||supplierSuggestion?.default_cost_category||categories.find(c=>c.code===item.supplier_match?.evidence.categoryHint&&c.active)?.code||'overig');
  const [projectScope,setProjectScope]=useState('pending');
  const [invoiceNumber,setInvoiceNumber]=useState(item.invoice_number||'');
  const [invoiceDate,setInvoiceDate]=useState(item.invoice_date||'');
@@ -87,7 +87,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
  const crewName=members.find(m=>m.id===memberId)?.full_name||'Nog niet gekoppeld';
  const sameSuggestedMember=Boolean(memberId)&&memberId===item.suggested_crew_member_id;
  const crewNotRecognized=!linked&&partyType==='crew'&&!members.some(m=>m.id===item.suggested_crew_member_id);
- const vendorName=choices.find(s=>s.id===supplierId)?.company_name||item.supplier_name||'Nog niet gekozen';
+ const vendorName=choices.find(s=>s.id===supplierId)?.company_name||item.supplier_match?.evidence.name||item.supplier_name||'Nog niet gekozen';
  const numericHours=projectNumbers.map(n=>projectLines[n]?.work_hours).filter(v=>v!==undefined&&v!=='');
  const knownHours=numericHours.length===projectNumbers.length&&projectNumbers.length>0;
  const totalWork=knownHours?numericHours.reduce((sum,v)=>sum+Number(v||0),0):null;
@@ -207,7 +207,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
     <small className="invoiceAuditDisclaimer">Bedragen zijn uitsluitend rekenkundig gecontroleerd. De urenafspraak, bonnetjes en goedkeuring moeten apart worden bevestigd.</small>
    </div>}
    {!linked&&item.supplier_match?.bankWarning&&<p className="invoiceV2Status difference" role="alert">{item.supplier_match.bankWarning}</p>}
-   {!linked&&canManage&&partyType!=='crew'&&!supplierId&&<div className="invoiceV2Proposal"><strong>{item.supplier_match?.status==='conflict'?'Afzendergegevens spreken elkaar tegen':'Leverancier nog niet gekoppeld'}</strong><span>{item.supplier_match?.reason||'Kies een leverancier of controleer het voorstel.'}</span><div className="invoiceV2Inline"><button type="button" className="button secondary" onClick={()=>{setPartyType('supplier');setEditing(true);setCreateSupplier(true);}}>+ Nieuwe leverancier voorstellen</button><button type="button" className="button secondary" onClick={()=>{setPartyType('supplier');setEditing(true);}}>Bestaande kiezen</button></div></div>}
+   {!linked&&canManage&&partyType!=='crew'&&!supplierId&&<div className="invoiceV2Proposal"><strong>{item.supplier_match?.status==='conflict'?'Afzendergegevens spreken elkaar tegen':item.supplier_match?.evidence.name?'Voorgestelde leverancier: '+item.supplier_match.evidence.name:'Leverancier nog niet gekoppeld'}</strong><span>{item.supplier_match?.reason||'Kies een leverancier of controleer het voorstel.'}</span><div className="invoiceV2Inline"><button type="button" className="button secondary" onClick={()=>{setPartyType('supplier');setEditing(true);setCreateSupplier(true);}}>{item.supplier_match?.evidence.name?'Voorstel bekijken & aanmaken':'+ Nieuwe leverancier toevoegen'}</button><button type="button" className="button secondary" onClick={()=>{setPartyType('supplier');setEditing(true);setCreateSupplier(false);}}>Bestaande kiezen</button></div></div>}
    {editing&&!linked&&<div className="invoiceQuickEditor">
    <div className="invoiceReviewFields">
     <label><span>Factuurnummer</span><input className="input" value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} maxLength={64} disabled={linked||!canManage}/></label>
@@ -377,8 +377,9 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
     const displayName=item?.suggested_crew_member_id
      ?members.find(m=>m.id===item.suggested_crew_member_id)?.full_name
      :null;
-    const name=displayName||item?.supplier_name||mail.subject||filename;
+    const name=displayName||item?.supplier_match?.evidence.name||item?.supplier_name||mail.subject||filename;
     const knownSupplier=Boolean(item?.supplier_match?.status==='known');
+    const proposedSupplier=Boolean(!displayName&&item?.supplier_match?.evidence.name&&item.supplier_match.status!=='conflict');
     const crewNotRecognized=Boolean(item&&!displayName&&!knownSupplier&&item.status!=='linked'&&item.status!=='failed');
     const projects=(item?.project_numbers||[]).map(n=>'#'+n).join(' · ');
     const audit=item?.audit;
@@ -406,7 +407,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
       </span>
       <span className="invoiceQueueProject">
        <strong>{projects||'Project onbekend'}</strong>
-       <small>{billed===null||billed===undefined?'Uren onbekend':auditQty(billed)+' uur'}</small>
+       <small>{knownSupplier||proposedSupplier?'Leveranciersfactuur':billed===null||billed===undefined?'Uren onbekend':auditQty(billed)+' uur'}</small>
       </span>
       <span className="invoiceQueuePrice">{amount===null||amount===undefined?'Bedrag onbekend':auditEuro(Number(amount))}</span>
       <span className="invoiceQueueFlags">
@@ -418,9 +419,10 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
         !item?<span className="invoiceQueueFlag invoiceQueueFlag--warning">Nog uitlezen</span>:
         <>
          {crewNotRecognized&&<span className="invoiceQueueFlag invoiceQueueFlag--danger">Afzender controleren</span>}
+         {proposedSupplier&&!knownSupplier&&<span className="invoiceQueueFlag invoiceQueueFlag--warning">Leveranciersvoorstel</span>}
          {Boolean(item?.history_count)&&<span className="invoiceQueueFlag invoiceQueueFlag--warning">Eerder gefactureerd</span>}
          <span className={'invoiceQueueFlag invoiceQueueFlag--'+financialTone}>{financialLabel}</span>
-         <span className={'invoiceQueueFlag invoiceQueueFlag--'+shiftTone}>{shiftLabel}</span>
+         {!knownSupplier&&!proposedSupplier&&<span className={'invoiceQueueFlag invoiceQueueFlag--'+shiftTone}>{shiftLabel}</span>}
         </>}
       </span>
       <ChevronDown className={'invoiceCompactChevron '+(isExpanded?'open':'')} size={16}/>
