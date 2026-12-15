@@ -24,8 +24,8 @@ export default async function InvoiceOfficeV2Page({view,query,canManage,isAdmin}
   const selected=archiveUUID(query.supplier);content=<InvoiceSupplierDirectory suppliers={suppliers} categories={data.categories} rows={data.rows.filter(r=>r.party==='supplier')} canManage={canManage} initialSupplier={selected}/>;
  }else if(view==='settings'){
   const categories=await officeCategories(db);
-  const settings=isAdmin?await Promise.all([getInvoiceProcessingSettings(),listEligibleApprovers(),getImapRow()]):null;
-  content=<><InvoiceCategoryManager categories={categories} canManage={canManage}/>{settings&&<><details className="invoiceV2Entry"><summary className="invoiceV2Group">Goedkeuring en doorsturen</summary><InvoiceProcessingSettings initial={{approverOne:settings[0].approver_one||'',approverTwo:settings[0].approver_two||'',forwardEmail:settings[0].forward_email}} accounts={settings[1]}/></details><details className="invoiceV2Entry"><summary className="invoiceV2Group">Factuurmailbox</summary><InvoiceEmailSettings email={settings[2].username||''} imap={safeImapStatus(settings[2])}/></details></>}</>;
+  const settings=isAdmin?await Promise.all([getInvoiceProcessingSettings(),listEligibleApprovers(),getImapRow(),db.from('planning_settings').select('incoming_invoice_email').eq('id',1).maybeSingle()]):null;
+  content=<><InvoiceCategoryManager categories={categories} canManage={canManage}/>{settings&&<><details className="invoiceV2Entry"><summary className="invoiceV2Group">Goedkeuring en doorsturen</summary><InvoiceProcessingSettings initial={{approverOne:settings[0].approver_one||'',approverTwo:settings[0].approver_two||'',forwardEmail:settings[0].forward_email}} accounts={settings[1]}/></details><details className="invoiceV2Entry"><summary className="invoiceV2Group">Factuurmailbox</summary><InvoiceEmailSettings email={settings[3].data?.incoming_invoice_email||''} imap={safeImapStatus(settings[2])}/></details></>}</>;
  }else{
   const data=await loadArchiveSelection(db,query);const target=archiveUUID(query.invoice);
   const selected=target?data.rows.filter(r=>r.invoiceId===target):data.selected;
@@ -40,7 +40,7 @@ export default async function InvoiceOfficeV2Page({view,query,canManage,isAdmin}
   if(pdfs.error||claims.error)throw Error('Factuurdetails niet beschikbaar.');
   const actorIds=[...new Set([...history.map(h=>h.actor_id),...rows.flatMap(r=>[r.firstBy,r.secondBy].filter((x):x is string=>Boolean(x)))])];
   const actors=actorIds.length?await db.from('profiles').select('id,full_name').in('id',actorIds):{data:[],error:null};
-  const allApprovers=[...new Map([...approvers,...(actors.data||[])].map(a=>[a.id,a])).values()];
+  const allApprovers=[...new Map([...approvers,...(actors.data||[]).map(a=>({id:a.id,full_name:a.full_name||'Historisch account'}))].map(a=>[a.id,a])).values()];
   const names=new Map(allApprovers.map(a=>[a.id,a.full_name]));
   const events=history.map(h=>({...h,actor:names.get(h.actor_id)||'Historisch account'}));
   const audits:Record<string,InvoiceLineAudit>={};for(const p of pdfs.data||[]){if(p.linked_invoice_id)audits[p.linked_invoice_id]=auditInvoiceText(String(p.text_preview||''),p.project_numbers||[],p.total_amount===null?null:Number(p.total_amount));}

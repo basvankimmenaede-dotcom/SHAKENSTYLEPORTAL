@@ -157,7 +157,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   const officeCategory=partyType==='supplier'?await resolveOfficeCategory(admin,body.categoryCode,costCategory):null;
   if(partyType==='supplier'&&!officeCategory)return NextResponse.json({error:'Kies een actieve kostencategorie.'},{status:400});
   const amounts=auditInvoiceText(String(extraction.text_preview||''),selectedNumbers,amount);
-  const verified=amounts.verifiedTotal&&amounts.gross!==null&&Math.abs(amounts.gross-amount)<=0.01;
+  const verified=amounts.verifiedTotal&&amounts.gross!==null&&amounts.net!==null&&amounts.vat!==null&&Math.abs(amounts.gross-amount)<=0.01&&Math.abs(amounts.net+amounts.vat-amount)<=0.01;
   const {data:invoice,error:insertError}=await admin.from('crew_invoices').insert({
    crew_member_id:partyType==='crew'?memberId:null,
    supplier_id:partyType==='supplier'?supplierId:null,

@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';
 import {requireModulePermission} from '@/lib/auth';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {loadArchiveSelection} from '@/lib/invoice-archive-server';
-import {archiveKindLabel,archiveStatusLabel} from '@/lib/invoice-archive-v2';
+import {archiveKindLabel,archiveStatusLabel,archiveUUID} from '@/lib/invoice-archive-v2';
 import {archiveWorkbook,zipFiles} from '@/lib/invoice-archive-export';
 export const runtime='nodejs';export const maxDuration=60;export const dynamic='force-dynamic';
 const limit=4*1024*1024;
@@ -10,7 +10,7 @@ export async function GET(request:Request){
  await requireModulePermission('billing','view');
  const db=createAdminClient(),q=Object.fromEntries(new URL(request.url).searchParams.entries());
  try{
-  const {selected}=await loadArchiveSelection(db,q);
+  const data=await loadArchiveSelection(db,q);const target=archiveUUID(q.invoice);const selected=target?data.rows.filter(r=>r.invoiceId===target):data.selected;
   let bytes:Buffer,filename:string,type:string;
   if(q.format==='xlsx'){
    if(selected.length>10000)return NextResponse.json({error:'Selecteer een kleinere periode.'},{status:413});

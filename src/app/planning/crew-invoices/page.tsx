@@ -10,7 +10,6 @@ import InvoiceArchiveList from '@/components/InvoiceArchiveList';
 import {getInvoiceProcessingSettings,listEligibleApprovers} from '@/lib/invoice-processing-settings';
 import {findCrewInvoiceMatch} from '@/lib/crew-invoice-matching';
 import {loadCrewInvoiceComparisons} from '@/lib/invoice-comparison-loader';
-import InvoiceSupplierQuickAdd from '@/components/InvoiceSupplierQuickAdd';
 import InvoiceManualSupplierAdd from '@/components/InvoiceManualSupplierAdd';
 import InvoiceInboxSync from '@/components/InvoiceInboxSync';
 import {categoryLabel,type InvoiceSupplier} from '@/lib/invoice-suppliers';
@@ -265,7 +264,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   {targetId&&<div className="invoiceListToolbar"><Link className="button secondary" href={'/planning/crew-invoices?view='+view}>Alle facturen bekijken</Link></div>}
   <details className="invoiceOfficeTools">
    <summary>Handmatig toevoegen</summary>
-   <div className="invoiceManualActions"><InvoiceSupplierQuickAdd canManage={canManage}/><InvoiceManualSupplierAdd suppliers={suppliers} categories={categories} canManage={canManage}/></div>
+   <div className="invoiceManualActions"><Link className="button secondary" href="/planning/crew-invoices?view=suppliers">Leveranciers beheren</Link><InvoiceManualSupplierAdd suppliers={suppliers} categories={categories} canManage={canManage}/></div>
   </details>
   {(view as InvoiceTab)==='archive'?<>
    <div className="invoiceSectionHeader"><h2>Afgehandelde en afgekeurde facturen</h2>

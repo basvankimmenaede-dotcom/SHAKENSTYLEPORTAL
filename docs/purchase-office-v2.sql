@@ -57,6 +57,7 @@ alter table public.crew_invoices add column if not exists document_kind text not
 alter table public.crew_invoices add column if not exists net_amount numeric;
 alter table public.crew_invoices add column if not exists vat_amount numeric;
 alter table public.crew_invoices add column if not exists amounts_source text;
+alter table public.crew_invoices add constraint crew_invoice_verified_amounts_check check ((net_amount is null and vat_amount is null and amounts_source is null) or (net_amount is not null and vat_amount is not null and amounts_source='verified_pdf' and total_amount is not null and net_amount>=0 and vat_amount>=0 and abs(net_amount+vat_amount-total_amount)<=0.01));
 alter table public.crew_invoices add column if not exists project_scope text check(project_scope in ('project','general','pending'));
 create table if not exists public.invoice_project_links (
  invoice_id uuid not null references public.crew_invoices(id) on delete cascade,
@@ -74,7 +75,9 @@ insert into public.invoice_project_links(invoice_id,rentman_project_id,project_n
 -- Old writes remain compatible while new routes explicitly verify every project.
 create or replace function public.sync_invoice_project_links() returns trigger language plpgsql security invoker set search_path = '' as $$
 begin
- if tg_op='UPDATE' and new.project_numbers is not distinct from old.project_numbers then return new; end if;
+ if tg_op='UPDATE' then
+  if new.project_numbers is not distinct from old.project_numbers then return new; end if;
+ end if;
  if exists(select 1 from unnest(new.project_numbers) n(number) where not exists(select 1 from public.crew_invoice_project_catalog c where c.project_number=n.number)) then
   raise exception 'Onbekend Rentman-projectnummer' using errcode='23514';
  end if;
@@ -87,6 +90,26 @@ revoke all on function public.sync_invoice_project_links() from public,anon,auth
 grant execute on function public.sync_invoice_project_links() to service_role;
 drop trigger if exists sync_invoice_project_links on public.crew_invoices;
 create trigger sync_invoice_project_links after insert or update of project_numbers on public.crew_invoices for each row execute function public.sync_invoice_project_links();
+-- Archive categorization is administrative only and atomic with its history event.
+alter table public.invoice_approval_audit drop constraint invoice_approval_audit_action_check;
+alter table public.invoice_approval_audit add constraint invoice_approval_audit_action_check check(action in ('first_approved','second_approved','forwarded','forward_needs_review','project_review_updated','rejected','correction_requested','classification_updated'));
+create or replace function public.classify_archived_invoice(p_invoice_id uuid,p_category_code text,p_expected_code text,p_actor uuid) returns boolean language plpgsql security invoker set search_path = '' as $
+declare previous_label text; next_label text; changed integer;
+begin
+ select label into next_label from public.invoice_cost_categories where code=p_category_code and active;
+ if not found then return false; end if;
+ select coalesce(c.label,case when i.crew_member_id is not null then 'Personeel' else i.cost_category end,'Niet gecategoriseerd') into previous_label
+  from public.crew_invoices i left join public.invoice_cost_categories c on c.code=i.category_code where i.id=p_invoice_id;
+ update public.crew_invoices set category_code=p_category_code
+  where id=p_invoice_id and status in ('approved','rejected') and category_code is not distinct from p_expected_code;
+ get diagnostics changed=row_count;
+ if changed<>1 then return false; end if;
+ insert into public.invoice_approval_audit(invoice_id,actor_id,action,description) values
+ (p_invoice_id,p_actor,'classification_updated','Administratieve categorie: '||coalesce(previous_label,'Onbekend')||' → '||next_label||'. Originele factuur, bedrag, projectkoppeling en goedkeuringen ongewijzigd.');
+ return true;
+end $;
+revoke all on function public.classify_archived_invoice(uuid,text,text,uuid) from public,anon,authenticated;
+grant execute on function public.classify_archived_invoice(uuid,text,text,uuid) to service_role;
 -- Existing categories and amounts are not rewritten. Read legacy fields as fallback.
 notify pgrst,'reload schema';
 commit;

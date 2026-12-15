@@ -1283,3 +1283,12 @@ test('Export produces valid ZIP signatures, CRC32 and inline-string cells for un
  const sheet=archiveWorkbook([['Factuur','Bedrag'],['=HYPERLINK("example")',12.5]]).toString('utf8');
  assert.match(sheet,/t="inlineStr"/);assert.match(sheet,/&quot;example&quot;/);assert.match(sheet,/<v>12.5<\/v>/);assert.doesNotMatch(sheet,/<f>/);
 });
+
+test('Purchase office migration keeps approvals and restricts all new tables and privileged functions',()=>{
+ const sql=fs.readFileSync(path.join(__dirname,'../docs/purchase-office-v2.sql'),'utf8');
+ for(const table of ['invoice_cost_categories','invoice_supplier_audit','invoice_project_links'])assert.match(sql,new RegExp('alter table public.'+table+' enable row level security'));
+ assert.match(sql,/revoke all on function public.classify_archived_invoice.*from public,anon,authenticated/);
+ assert.match(sql,/update public.crew_invoices set category_code=p_category_code/);
+ assert.doesNotMatch(sql,/update public.crew_invoices set status=/);
+ assert.match(sql,/on conflict do nothing/);
+});
