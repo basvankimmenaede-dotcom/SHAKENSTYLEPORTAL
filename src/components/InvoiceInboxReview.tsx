@@ -380,7 +380,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
     const name=displayName||item?.supplier_match?.evidence.name||item?.supplier_name||mail.subject||filename;
     const knownSupplier=Boolean(item?.supplier_match?.status==='known');
     const proposedSupplier=Boolean(!displayName&&item?.supplier_match?.evidence.name&&item.supplier_match.status!=='conflict');
-    const crewNotRecognized=Boolean(item&&!displayName&&!knownSupplier&&item.status!=='linked'&&item.status!=='failed');
+    const crewNotRecognized=Boolean(item&&!displayName&&!knownSupplier&&!proposedSupplier&&item.status!=='linked'&&item.status!=='failed');
     const projects=(item?.project_numbers||[]).map(n=>'#'+n).join(' · ');
     const audit=item?.audit;
     const amountMismatch=Boolean(audit?.gross!==null&&audit?.gross!==undefined

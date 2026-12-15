@@ -28,7 +28,7 @@ function issuerDetails(lines:string[]):IssuerDetails{
  const unique=[...new Map(addresses.map(a=>[supplierKey(a.address+a.postalCode+a.city),a])).values()];
  return {kvks,vats,emails:emailsFrom(text),...(unique.length===1?unique[0]:{address:'',postalCode:'',city:''})};
 }
-const recipientBoundary=(line:string)=>isOwnInvoiceRecipient(line)||/^(?:factuur\s+aan|invoice\s+to|bill\s+to|ship\s+to|aan\s*:|debiteur\s*:|klantgegevens|afleveradres|factuuradres|customer\s*:)\b/i.test(line);
+const recipientBoundary=(line:string)=>isOwnInvoiceRecipient(line)||/^(?:factuur\s+aan|invoice\s+to|bill\s+to|ship\s+to|aan\s*:|debiteur\s*:|klantgegevens|afleveradres|factuuradres|customer\s*:)(?:\s|:|$)/i.test(line);
 const issuerMarker=(line:string)=>/^(?:hoofdkantoor|head office|maatschappelijke zetel|sede legale|registered office|leverancier\s*:|supplier\s*:|afzender\s*:|verkoper\s*:|van\s*:|from\s*:)(?:\s|:|$)/i.test(line);
 const documentBoundary=(line:string)=>/^(?:debiteurnummer|klantnummer|customer\s+(?:no|number)|factuurnummer|factuurdatum|vervaldatum|invoice(?:\s*(?:no|date|number))?|factuur|totaal(?:bedrag)?|subtotaal|amount due|betaling|payment terms|op al onze leveringen)(?:\s|:|$)/i.test(line);
 const legalMarker=(line:string)=>/\b(?:kvk|kamer van koophandel|btw|vat|p\.?\s*iva|ust[-.\s]*id)\b/i.test(line);
@@ -54,10 +54,10 @@ function footerDetails(text:string):IssuerDetails|null{
   const details=issuerDetails(block);
   const domains=new Set(details.emails.map(domainOf));
   const hasIds=details.kvks.length===1||details.vats.length===1;
-  if(details.kvks.length>1||details.vats.length>1||!hasIds)continue;
+  if(!hasIds&&!(details.kvks.length>1||details.vats.length>1))continue;
   const completeAddress=Boolean(details.address&&details.postalCode&&details.city);
   const strongContact=details.emails.length>0&&domains.size===1;
-  if(strongContact&&(completeAddress||details.kvks.length===1&&details.vats.length===1)||completeAddress&&details.kvks.length===1&&details.vats.length===1&&block.some(issuerMarker))blocks.push(details);
+  if(strongContact&&(completeAddress||details.kvks.length>=1&&details.vats.length>=1)||completeAddress&&details.kvks.length>=1&&details.vats.length>=1&&block.some(issuerMarker))blocks.push(details);
  }
  if(!blocks.length)return null;
  const kvks=[...new Set(blocks.flatMap(b=>b.kvks))],vats=[...new Set(blocks.flatMap(b=>b.vats))],emails=[...new Set(blocks.flatMap(b=>b.emails))];
