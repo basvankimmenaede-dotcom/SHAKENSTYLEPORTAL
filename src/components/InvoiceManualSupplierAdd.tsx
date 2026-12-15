@@ -107,7 +107,7 @@ export default function InvoiceManualSupplierAdd({suppliers,categories,canManage
  function chooseFile(selected:File|null){
   latestScan.current+=1;
   const id=latestScan.current;
-  setFile(selected);setError('');setOcrText('');setOcrConfidence(null);
+  setFile(selected);setError('');setOcrText('');setOcrConfidence(null);setSupplierId('');setCategory('overig');
   setDetectedSupplier('');setDetectedReceiptNumber('');setVatLines([]);
   setOcrStatus('idle');
   if(!selected)return;

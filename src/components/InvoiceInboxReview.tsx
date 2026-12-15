@@ -206,6 +206,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
     </div>)}
     <small className="invoiceAuditDisclaimer">Bedragen zijn uitsluitend rekenkundig gecontroleerd. De urenafspraak, bonnetjes en goedkeuring moeten apart worden bevestigd.</small>
    </div>}
+   {!linked&&item.supplier_match?.bankWarning&&<p className="invoiceV2Status difference" role="alert">{item.supplier_match.bankWarning}</p>}
    {!linked&&canManage&&partyType!=='crew'&&!supplierId&&<div className="invoiceV2Proposal"><strong>{item.supplier_match?.status==='conflict'?'Afzendergegevens spreken elkaar tegen':'Leverancier nog niet gekoppeld'}</strong><span>{item.supplier_match?.reason||'Kies een leverancier of controleer het voorstel.'}</span><div className="invoiceV2Inline"><button type="button" className="button secondary" onClick={()=>{setPartyType('supplier');setEditing(true);setCreateSupplier(true);}}>+ Nieuwe leverancier voorstellen</button><button type="button" className="button secondary" onClick={()=>{setPartyType('supplier');setEditing(true);}}>Bestaande kiezen</button></div></div>}
    {editing&&!linked&&<div className="invoiceQuickEditor">
    <div className="invoiceReviewFields">

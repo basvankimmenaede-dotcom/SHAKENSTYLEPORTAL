@@ -1292,3 +1292,10 @@ test('Purchase office migration keeps approvals and restricts all new tables and
  assert.doesNotMatch(sql,/update public.crew_invoices set status=/);
  assert.match(sql,/on conflict do nothing/);
 });
+
+test('Supplier bank detail changes are warnings, never auto-populated in a proposed profile',()=>{
+ const {matchSupplier,readSupplierEvidence}=loadTypeScriptModule('src/lib/invoice-supplier-recognition.ts');
+ const evidence=readSupplierEvidence('Example Drinks BV\nKvK: 12345678\nInvoice 12\nIBAN: NL91 ABNA 0417 1643 00','Example Drinks BV',null);
+ const result=matchSupplier(evidence,[{id:'one',company_name:'Example Drinks BV',kvk_number:'12345678',verified_iban:'NL02ABNA0123456789',active:true}],false);
+ assert.equal(result.id,'one');assert.match(result.bankWarning,/wijkt af/);assert.equal(result.evidence.ibans,undefined);
+});

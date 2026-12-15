@@ -9,6 +9,8 @@ import {APPROVAL_STATE_FIELDS,hasOwnApproval} from '@/lib/invoice-approval-state
 import {loadInvoiceHistory} from '@/lib/invoice-history-server';
 import {historyWarning} from '@/lib/invoice-history';
 import {loadCrewInvoiceComparisons} from '@/lib/invoice-comparison-loader';
+import {readSupplierEvidence,matchSupplier} from '@/lib/invoice-supplier-recognition';
+import {officeSuppliers} from '@/lib/invoice-office-server';
 import {loadLiveInvoicePlanning} from '@/lib/invoice-rentman-planning-server';
 import {rentmanPlanningApprovalReview} from '@/lib/invoice-rentman-planning';
 import {crewInvoiceApprovalReview,invoiceDifferencesConfirmed,type InvoiceApprovalReview} from '@/lib/invoice-shift-comparison';
@@ -98,7 +100,12 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
    return NextResponse.json({error:'Shiftrapportcontrole tijdelijk niet beschikbaar. Factuur niet goedgekeurd.'},{status:503});
   }
  }else if(invoice.supplier_id){
-  try{const history=await loadInvoiceHistory(admin,{id:invoice.id,supplier_id:invoice.supplier_id,invoice_number:invoice.invoice_number,total_amount:invoice.total_amount,project_numbers:invoice.project_numbers});approvalReview.warnings.push(...history.map(m=>'Factuur '+m.invoiceNumber+' ('+m.status+'): '+historyWarning(m)));}
+  try{const [history,suppliers,pdf]=await Promise.all([loadInvoiceHistory(admin,{id:invoice.id,supplier_id:invoice.supplier_id,invoice_number:invoice.invoice_number,total_amount:invoice.total_amount,project_numbers:invoice.project_numbers}),officeSuppliers(admin),admin.from('invoice_pdf_extractions').select('text_preview,supplier_name').eq('linked_invoice_id',invoice.id).maybeSingle()]);if(pdf.error)throw Error('PDF-controle niet beschikbaar.');approvalReview.warnings.push(...history.map(m=>'Factuur '+m.invoiceNumber+' ('+m.status+'): '+historyWarning(m)));
+   const evidence=readSupplierEvidence(String(pdf.data?.text_preview||''),pdf.data?.supplier_name||null,null),selected=suppliers.find(s=>s.id===invoice.supplier_id),match=matchSupplier(evidence,suppliers,false);
+   if(evidence.ibanWarning||selected?.verified_iban&&evidence.ibans?.some(i=>i!==selected.verified_iban))approvalReview.differences.push('Afwijkende of meerdere bankgegevens op de PDF. Controleer de betaalgegevens onafhankelijk bij de leverancier.');
+   if(match.status==='conflict'||match.id&&match.id!==invoice.supplier_id)approvalReview.differences.push('Leveranciersidentiteit op de PDF wijkt af van de gekoppelde leverancier. Controleer handmatig.');
+   const body=await request.json().catch(()=>({}));if(!invoiceDifferencesConfirmed(approvalReview,body?.confirmedDifferences))return NextResponse.json({error:'Bevestig de actuele afwijkingen voordat je goedkeurt.',confirmationRequired:approvalReview.differences,warnings:approvalReview.warnings},{status:409});
+  }
   catch{return NextResponse.json({error:'Factuurhistorie tijdelijk niet beschikbaar.'},{status:503});}
  }
  const reviewAudit=(planningConfirmed.length?' Persoonlijke planning bevestigd in Rentman: '+planningConfirmed.join(' | ')+'.':'')+(approvalReview.warnings.length?' Waarschuwingen: '+approvalReview.warnings.join(' | '):'')+(approvalReview.differences.length?' Afwijkingen expliciet bevestigd: '+approvalReview.differences.join(' | '):'');
