@@ -83,25 +83,25 @@ export function remainingItems(lines:WarehouseLine[],catalog:WarehouseEquipment[
  return {items:[...items.values()].sort(compare),hasMaterials};
 }
 export type WarehouseRow={kind:'folder';name:string;path:string[];depth:number}|{kind:'item';item:WarehouseItem};
-export function materialPages(items:WarehouseItem[],capacity:number):WarehouseRow[][]{
- const pages:WarehouseRow[][]=[];let rows:WarehouseRow[]=[];let path:string[]=[];
- const flush=()=>{if(rows.length)pages.push(rows);rows=[];path=[];};
- const cap=Math.max(2,capacity);
+export function materialPages(items:WarehouseItem[],capacity:number,weights={item:1,folder:1}):WarehouseRow[][]{
+ const pages:WarehouseRow[][]=[];let rows:WarehouseRow[]=[];let path:string[]=[];let used=0;
+ const flush=()=>{if(rows.length)pages.push(rows);rows=[];path=[];used=0;};
+ const cap=Math.max(weights.item+weights.folder,capacity);
  for(const item of items){
   let common=0;while(common<path.length&&path[common]===item.path[common])common++;
   // Folder breadcrumbs are one row; subfolders retain the hierarchy even on a continuation.
   const heading:WarehouseRow={kind:'folder',name:item.path.join(' / '),path:item.path,depth:Math.max(0,item.path.length-1)};
   const headingNeeded=common!==item.path.length||common!==path.length;
-  if(rows.length+(headingNeeded?2:1)>cap)flush();
-  if(!rows.length||path.join('\u0000')!==item.path.join('\u0000'))rows.push(heading);
-  rows.push({kind:'item',item});path=item.path;
+  if(used+weights.item+(headingNeeded?weights.folder:0)>cap)flush();
+  if(!rows.length||path.join('\u0000')!==item.path.join('\u0000')){rows.push(heading);used+=weights.folder;}
+  rows.push({kind:'item',item});used+=weights.item;path=item.path;
  }
  flush();return pages.length?pages:[[]];
 }
-export function warehousePages(projects:WarehouseProject[],capacity:number){
+export function warehousePages(projects:WarehouseProject[],capacity:number,weights={item:1,folder:1}){
  const result:{columns:{project:WarehouseProject;rows:WarehouseRow[];part:number;parts:number}[]}[]=[];
  for(let i=0;i<projects.length;i+=4){
-  const group=projects.slice(i,i+4).map(project=>({project,pages:materialPages(project.items,capacity)}));
+  const group=projects.slice(i,i+4).map(project=>({project,pages:materialPages(project.items,capacity,weights)}));
   const parts=Math.max(...group.map(g=>g.pages.length));
   for(let part=0;part<parts;part++)result.push({columns:group.map(g=>{const shown=Math.min(part,g.pages.length-1);return {project:g.project,rows:g.pages[shown],part:shown,parts:g.pages.length};})});
  }

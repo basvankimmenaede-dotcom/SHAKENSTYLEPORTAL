@@ -526,3 +526,12 @@ test('warehouse folder row retains exact Rentman hierarchy even for names with s
  assert.deepEqual(plain(heading.path),path);
  assert.equal(heading.name,path.join(' / '));
 });
+
+test('warehouse compact pagination accounts for taller folder headers without clipping or losing items',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const items=Array.from({length:22},(_,i)=>({key:String(i),name:'Item '+i,quantity:1,path:['Map '+Math.floor(i/5)],order:[Math.floor(i/5)]}));
+ const rows=w.materialPages(items,13,{item:2,folder:3});
+ assert.ok(rows.every(page=>page[0].kind==='folder'&&page.reduce((sum,r)=>sum+(r.kind==='folder'?3:2),0)<=13));
+ assert.deepEqual(plain(rows.flatMap(page=>page.filter(r=>r.kind==='item').map(r=>r.item.key))),items.map(i=>i.key));
+ assert.ok(rows.every(page=>page.at(-1).kind==='item'));
+});
