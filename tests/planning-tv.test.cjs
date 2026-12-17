@@ -508,3 +508,21 @@ test('warehouse continues to show shorter open lists alongside a long list',()=>
  assert.ok(pages.every(page=>page.columns[1].rows.some(row=>row.kind==='item'&&row.item.key==='10')));
  assert.ok(pages.every(page=>page.columns[1].part===0));
 });
+
+test('warehouse urgency highlights known open items for today and tomorrow, not loading or completed projects',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const p={start:'2026-12-17T10:00:00+01:00',items:[{key:'1'}],hasMaterials:true,issue:null};
+ assert.equal(w.warehouseAttention(p,'2026-12-17'),'today');
+ assert.equal(w.warehouseAttention(p,'2026-12-16'),'tomorrow');
+ assert.equal(w.warehouseAttention(p,'2026-12-15'),'neutral');
+ assert.equal(w.warehouseAttention({...p,items:[]},'2026-12-17'),'ready');
+ assert.equal(w.warehouseAttention({...p,issue:'Materialen worden geladen…'},'2026-12-17'),'loading');
+ assert.equal(w.warehouseAttention({...p,issue:'Materialen niet volledig opgehaald'},'2026-12-17'),'issue');
+});
+test('warehouse folder row retains exact Rentman hierarchy even for names with slashes',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const path=['SHAKE N STYLE','Fruit / Groentes'];
+ const heading=w.materialPages([{key:'1',name:'Citroen',quantity:1,path,order:[1,1]}],3)[0][0];
+ assert.deepEqual(plain(heading.path),path);
+ assert.equal(heading.name,path.join(' / '));
+});

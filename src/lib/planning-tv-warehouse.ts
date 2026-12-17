@@ -1,5 +1,5 @@
 
-import { addCalendarDays, amsterdamDayStart, usageTimestamp, type TvAgendaSnapshot } from './planning-tv';
+import { addCalendarDays, amsterdamDateKey, amsterdamDayStart, usageTimestamp, type TvAgendaSnapshot } from './planning-tv';
 
 export const WAREHOUSE_PAGE_MS = 45_000;
 export type WarehouseFolder = { id:number; name:string; parent:string|null; order?:string|number };
@@ -8,6 +8,17 @@ export type WarehouseLine = { id:number; name:string; equipment:string|null; par
 export type WarehouseItem = { key:string; name:string; quantity:number; path:string[]; order:number[] };
 export type WarehouseProject = { id:number; number:string|null; name:string; start:string; vehicles:string[]; vehicleIssue?:boolean; departure:string|null; items:WarehouseItem[]; issue:string|null; hasMaterials:boolean };
 export type WarehouseSnapshot = { fetchedAt:string; date:string; projects:WarehouseProject[] };
+// Choose urgency only from known remaining materials, never from a loading placeholder.
+export function warehouseAttention(project:WarehouseProject,date:string){
+ if(project.issue==='Materialen worden geladen…')return 'loading';
+ if(project.issue)return 'issue';
+ if(!project.items.length)return project.hasMaterials?'ready':'neutral';
+ const startDay=amsterdamDateKey(new Date(project.start));
+ if(startDay===date)return 'today';
+ if(startDay===addCalendarDays(date,1))return 'tomorrow';
+ return 'neutral';
+}
+
 function idOf(ref:string|null|undefined){const match=ref?.match(/\/(\d+)$/);return match?Number(match[1]):null;}
 
 export function warehouseProjects(snapshot:TvAgendaSnapshot,date:string){
@@ -71,7 +82,7 @@ export function remainingItems(lines:WarehouseLine[],catalog:WarehouseEquipment[
  };
  return {items:[...items.values()].sort(compare),hasMaterials};
 }
-export type WarehouseRow={kind:'folder';name:string;depth:number}|{kind:'item';item:WarehouseItem};
+export type WarehouseRow={kind:'folder';name:string;path:string[];depth:number}|{kind:'item';item:WarehouseItem};
 export function materialPages(items:WarehouseItem[],capacity:number):WarehouseRow[][]{
  const pages:WarehouseRow[][]=[];let rows:WarehouseRow[]=[];let path:string[]=[];
  const flush=()=>{if(rows.length)pages.push(rows);rows=[];path=[];};
@@ -79,7 +90,7 @@ export function materialPages(items:WarehouseItem[],capacity:number):WarehouseRo
  for(const item of items){
   let common=0;while(common<path.length&&path[common]===item.path[common])common++;
   // Folder breadcrumbs are one row; subfolders retain the hierarchy even on a continuation.
-  const heading:WarehouseRow={kind:'folder',name:item.path.join(' / '),depth:Math.max(0,item.path.length-1)};
+  const heading:WarehouseRow={kind:'folder',name:item.path.join(' / '),path:item.path,depth:Math.max(0,item.path.length-1)};
   const headingNeeded=common!==item.path.length||common!==path.length;
   if(rows.length+(headingNeeded?2:1)>cap)flush();
   if(!rows.length||path.join('\u0000')!==item.path.join('\u0000'))rows.push(heading);

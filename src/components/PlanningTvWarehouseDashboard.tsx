@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, Folder, Truck, Pause, Play, SkipForward, Maximize } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { addCalendarDays, amsterdamDateKey } from '@/lib/planning-tv';
-import { WAREHOUSE_PAGE_MS, warehousePages, type WarehouseSnapshot, type WarehouseProject } from '@/lib/planning-tv-warehouse';
+import { WAREHOUSE_PAGE_MS, warehouseAttention, warehousePages, type WarehouseSnapshot, type WarehouseProject } from '@/lib/planning-tv-warehouse';
 import styles from './PlanningTvWarehouseDashboard.module.css';
 
 const dateFormat=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',weekday:'short',day:'numeric',month:'short'});
@@ -106,17 +106,20 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
   <section className={styles.grid}>
    {Array.from({length:4},(_,i)=>{
     const col=page?.columns[i];if(!col)return <div key={'blank'+i} className={styles.emptyColumn}>{i===0&&!page?(data?'Geen projecten in deze 7 dagen':error?'Magazijngegevens niet beschikbaar':'Magazijngegevens worden geladen…'):null}</div>;
-    const p=col.project;const ready=p.hasMaterials&&!p.items.length&&!p.issue;
-    return <article className={styles.column} key={p.id} data-ready={ready}>
+    const p=col.project;const attention=warehouseAttention(p,day);const ready=attention==='ready';
+    const starts=amsterdamDateKey(new Date(p.start));
+    const near=starts===day||starts===addCalendarDays(day,1);
+    const vehicleWarning=attention!=='loading'&&(p.vehicleIssue||(!p.vehicles.length&&near&&p.items.length>0));
+    return <article className={styles.column} key={p.id} data-ready={ready} data-attention={attention}>
      <div className={styles.projectHeader}>
-      <div className={styles.date}>{dateLabel(p.start)}{p.number?' · #'+p.number:''}</div>
+      <div className={styles.date}>{starts===day?'Vandaag · ':starts===addCalendarDays(day,1)?'Morgen · ':''}{dateLabel(p.start)}{p.number?' · #'+p.number:''}</div>
       <h2 title={p.name}>{p.name.replace(/^\s*\d{1,2}[.\/-]\d{1,2}\s*\|\s*/, '')}</h2>
-      <div className={styles.vehicle}><Truck size="1em"/><span>{p.vehicleIssue?'Voertuigstatus onbekend':p.vehicles.length?p.vehicles.join(' · '):'Geen voertuig gepland'}</span>{p.departure&&<small>{clock.format(new Date(p.departure))}</small>}</div>
-      <div className={styles.count}>{p.issue?p.issue:ready?'Alles gepakt':p.hasMaterials?p.items.length+' verschillende items':'Geen pakmateriaal'}{col.parts>1&&col.part<col.parts?' · Deel '+(col.part+1)+'/'+col.parts:''}</div>
+      <div className={styles.vehicle} data-warning={vehicleWarning}><Truck size="1em"/><span>{p.vehicleIssue?'Voertuigstatus onbekend':p.vehicles.length?p.vehicles.join(' · '):'Geen voertuig gepland'}</span>{p.departure&&<small>{clock.format(new Date(p.departure))}</small>}</div>
+      <div className={styles.count}>{p.issue?p.issue:ready?'Alles gepakt':p.hasMaterials?p.items.length+' items te pakken':'Geen pakmateriaal'}{col.parts>1&&col.part<col.parts?' · Deel '+(col.part+1)+'/'+col.parts:''}</div>
      </div>
      <div className={styles.list} ref={i===0?body:undefined}>
       {i===0&&<div ref={probe} className={styles.probe}/>}
-      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j}><Folder size="1em"/><span>{r.name}</span></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
+      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j} title={r.name}><Folder size="1.15em"/><div className={styles.folderLabel}>{r.path.length>1&&<small>{r.path.slice(0,-1).join(' / ')}</small>}<strong>{r.path[r.path.length-1]}</strong></div></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
      </div>
     </article>;
    })}
