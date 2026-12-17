@@ -1,9 +1,9 @@
 import { addCalendarDays, amsterdamDateKey, amsterdamDayStart, usageTimestamp } from './planning-tv';
 
-export type TvPhase = 'today' | 'tomorrow' | 'agenda';
-export const DAY_PHASE_MS = { today: 10 * 60_000, tomorrow: 3 * 60_000 } as const;
+export type TvPhase = 'warehouse' | 'today' | 'tomorrow' | 'agenda';
+export const DAY_PHASE_MS = { today: 60_000, tomorrow: 30_000 } as const;
 export function nextTvPhase(phase: TvPhase): TvPhase {
-  return phase === 'today' ? 'tomorrow' : phase === 'tomorrow' ? 'agenda' : 'today';
+  return phase === 'warehouse' ? 'today' : phase === 'today' ? 'tomorrow' : phase === 'tomorrow' ? 'agenda' : 'warehouse';
 }
 export function agendaRoundFinished(index: number, count: number) {
   return count === 0 || index >= count - 1;
