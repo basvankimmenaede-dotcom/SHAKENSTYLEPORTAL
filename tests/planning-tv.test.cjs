@@ -545,3 +545,14 @@ test('warehouse uses shorter measured folder rows and allows taller wrapped head
  assert.ok(pages.every(page=>page[0].kind==='folder'&&page.at(-1).kind==='item'&&page.reduce((sum,row)=>sum+(row.kind==='folder'?cost(row.path):2),0)<=13));
  assert.deepEqual(plain(pages.flatMap(page=>page.filter(row=>row.kind==='item').map(row=>row.item.key))),items.map(item=>item.key));
 });
+
+test('warehouse dense pages measure short items independently from wrapped items and folders',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const items=Array.from({length:31},(_,i)=>({key:String(i),name:'Item '+i,quantity:1,path:['Map '+Math.floor(i/7)],order:[Math.floor(i/7)]}));
+ const itemCost=item=>Number(item.key)%3===0?2:1.25;
+ const folderCost=path=>path[0]==='Map 1'?2:1.25;
+ const pages=w.materialPages(items,13,{item:itemCost,folder:folderCost});
+ assert.ok(pages.every(page=>page[0].kind==='folder'&&page.at(-1).kind==='item'&&page.reduce((sum,row)=>sum+(row.kind==='folder'?folderCost(row.path):itemCost(row.item)),0)<=13));
+ assert.deepEqual(plain(pages.flatMap(page=>page.filter(row=>row.kind==='item').map(row=>row.item.key))),items.map(item=>item.key));
+ assert.ok(pages.length<w.materialPages(items,13,{item:2,folder:2}).length);
+});
