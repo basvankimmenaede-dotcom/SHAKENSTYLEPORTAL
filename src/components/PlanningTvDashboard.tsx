@@ -45,12 +45,12 @@ function ProjectCard({ item, project, active = false }: { item: TvDetailItem; pr
   </article>;
 }
 
-export default function PlanningTvDashboard({ initialSnapshot, initialError = null, onRoundComplete }: { initialSnapshot: TvAgendaSnapshot | null; initialError?: string | null; onRoundComplete?: () => void }) {
+export default function PlanningTvDashboard({ initialSnapshot, initialError = null, initialCursor = null, onRoundComplete }: { initialSnapshot: TvAgendaSnapshot | null; initialError?: string | null; initialCursor?: TvCursor | null; onRoundComplete?: (cursor: TvCursor | null) => void }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const [error, setError] = useState(initialError);
   const [accessError, setAccessError] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [cursor, setCursor] = useState<TvCursor | null>(null);
+  const [cursor, setCursor] = useState<TvCursor | null>(initialCursor);
   const [paused, setPaused] = useState(false);
   const [cycleStartedAt, setCycleStartedAt] = useState(() => Date.now());
   const [fullScreen, setFullScreen] = useState(false);
@@ -99,9 +99,13 @@ export default function PlanningTvDashboard({ initialSnapshot, initialError = nu
   const highlightedIndex = paused ? 0 : Math.min((currentPage?.items.length ?? 1) - 1, Math.floor(Math.max(0, now - cycleStartedAt) / (ROTATE_MS / Math.max(1, currentPage?.items.length ?? 1))));
   const highlightedProject = projectsById.get(currentPage?.items[highlightedIndex]?.projectId);
 
+  const shownThisRound = useRef(0);
   const goNext = useCallback(() => {
     const state = rotationState.current;
-    if (onRoundComplete && agendaRoundFinished(state.currentIndex, state.pages.length)) { onRoundComplete(); return; }
+    shownThisRound.current += 1;
+    if (onRoundComplete && (shownThisRound.current >= 3 || agendaRoundFinished(state.currentIndex, state.pages.length))) {
+      onRoundComplete(agendaRoundFinished(state.currentIndex, state.pages.length) ? null : cursorForPage(state.pages[state.currentIndex + 1])); return;
+    }
     if (state.pages.length) setCursor(cursorForPage(state.pages[(state.currentIndex + 1) % state.pages.length]));
     setCycleStartedAt(Date.now());
   }, [onRoundComplete]);

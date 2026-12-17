@@ -401,13 +401,14 @@ test('overdue return status ignores administrative closure and unconfirmed jobs'
 });
 
 
-test('TV cycle uses 10 minutes today, 3 minutes tomorrow, and one agenda pass', () => {
+test('TV cycle uses warehouse first, one minute today, 30 seconds tomorrow and agenda', () => {
   const d=loadTs('src/lib/planning-tv-day.ts',{'./planning-tv':domain});
-  assert.equal(d.DAY_PHASE_MS.today,600000);
-  assert.equal(d.DAY_PHASE_MS.tomorrow,180000);
+  assert.equal(d.DAY_PHASE_MS.today,60000);
+  assert.equal(d.DAY_PHASE_MS.tomorrow,30000);
   assert.equal(d.nextTvPhase('today'),'tomorrow');
   assert.equal(d.nextTvPhase('tomorrow'),'agenda');
-  assert.equal(d.nextTvPhase('agenda'),'today');
+  assert.equal(d.nextTvPhase('agenda'),'warehouse');
+  assert.equal(d.nextTvPhase('warehouse'),'today');
   assert.equal(d.agendaRoundFinished(0,3),false);
   assert.equal(d.agendaRoundFinished(2,3),true);
   assert.equal(d.agendaRoundFinished(0,0),true);
@@ -451,4 +452,32 @@ test('TV day API denies unauthorized accounts before reading crew data',async()=
     });
     const result=await route.GET();assert.equal(result.status,status);assert.equal(reads,status===200?1:0);assert.match(result.headers['Cache-Control'],/private, no-store/);
   }
+});
+
+test('warehouse calculates remaining quantities, skips virtual sets and combines identical lines',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const catalog=[{id:1,folder:'/folders/1',is_physical:'Virtual package',is_combination:true},{id:2,folder:'/folders/2',is_physical:'Physical equipment',is_combination:false}];
+ const folders=[{id:1,name:'Drank',parent:null,order:1},{id:2,name:'Gin',parent:'/folders/1',order:2}];
+ const row=(id,quantity,status)=>({id,name:'Gin',equipment:'/equipment/2',parent:'/projectequipment/1',quantity_total:quantity,is_option:false,equipment_status_quantities:JSON.stringify(status)});
+ const rows=[{id:1,name:'Recept',equipment:'/equipment/1',parent:null,quantity_total:10,is_option:false,equipment_status_quantities:'{}'},row(2,6,{'4':2,'5':1,'3':3}),row(3,3,{'3':3}),row(4,1,{'6':1})];
+ const result=w.remainingItems(rows,catalog,folders);
+ assert.equal(result.items.length,1);assert.equal(result.items[0].quantity,6);
+ assert.deepEqual(plain(result.items[0].path),['Drank','Gin']);
+ assert.throws(()=>w.remainingItems([row(2,1,{'99':1})],catalog,folders),/Onbekende/);
+});
+test('warehouse pages show every open item, repeat folder on continuation and group by four',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const items=Array.from({length:8},(_,i)=>({key:String(i),name:'Item '+i,quantity:1,path:['Drank'],order:[1]}));
+ const projects=Array.from({length:5},(_,i)=>({id:i,items:i===0?items:[]}));
+ const pages=w.warehousePages(projects,4);
+ assert.ok(pages.every(p=>p.columns.length<=4));
+ assert.deepEqual(plain(pages.flatMap(p=>p.columns.filter(c=>c.project.id===0).flatMap(c=>c.rows.filter(r=>r.kind==='item').map(r=>r.item.key)))),items.map(x=>x.key));
+ assert.ok(pages.filter(p=>p.columns[0].project.id===0).every(p=>p.columns[0].rows[0].kind==='folder'));
+ assert.equal(pages.at(-1).columns[0].project.id,4);
+});
+test('warehouse uses today plus six Amsterdam calendar dates',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const p=(id,start,end)=>({id,number:String(id),name:'Project '+id,periods:[{start,end,subprojectIds:[id]}]});
+ const projects=[p(1,'2026-12-17T01:00:00+01:00','2026-12-17T02:00:00+01:00'),p(2,'2026-12-23T23:00:00+01:00','2026-12-24T01:00:00+01:00'),p(3,'2026-12-24T00:00:00+01:00','2026-12-24T01:00:00+01:00')];
+ assert.deepEqual(plain(w.warehouseProjects({projects},'2026-12-17').map(p=>p.id)),[1,2]);
 });
