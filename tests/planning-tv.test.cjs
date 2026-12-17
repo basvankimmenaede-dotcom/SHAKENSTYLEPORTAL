@@ -478,7 +478,7 @@ test('warehouse pages show every open item, repeat folder on continuation and gr
 test('warehouse uses today plus six Amsterdam calendar dates',()=>{
  const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
  const p=(id,start,end)=>({id,number:String(id),name:'Project '+id,periods:[{start,end,subprojectIds:[id]}]});
- const projects=[p(1,'2026-12-17T01:00:00+01:00','2026-12-17T02:00:00+01:00'),p(2,'2026-12-23T23:00:00+01:00','2026-12-24T01:00:00+01:00'),p(3,'2026-12-24T00:00:00+01:00','2026-12-24T01:00:00+01:00')];
+ const projects=[p(1,'2026-12-17T01:00:00+01:00','2026-12-17T02:00:00+01:00'),p(2,'2026-12-23T23:00:00+01:00','2026-12-24T01:00:00+01:00'),p(3,'2026-12-24T00:00:00+01:00','2026-12-24T01:00:00+01:00'),p(4,'2026-10-27T00:00:00+01:00','2027-01-10T01:00:00+01:00'),p(5,'2026-12-16T12:00:00+01:00','2026-12-17T08:00:00+01:00')];
  assert.deepEqual(plain(w.warehouseProjects({projects},'2026-12-17').map(p=>p.id)),[1,2]);
 });
 
@@ -498,4 +498,13 @@ test('warehouse API checks planning permission before reading index or project d
   assert.equal(indexReads,level==='view'?1:0);assert.equal(detailReads,level==='view'?1:0);
   assert.match(a.headers['Cache-Control'],/private, no-store/);
  }
+});
+
+test('warehouse continues to show shorter open lists alongside a long list',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const item=i=>({key:String(i),name:'Item '+i,quantity:1,path:['Drank'],order:[1]});
+ const pages=w.warehousePages([{id:1,items:Array.from({length:6},(_,i)=>item(i))},{id:2,items:[item(10)]}],4);
+ assert.ok(pages.length>1);
+ assert.ok(pages.every(page=>page.columns[1].rows.some(row=>row.kind==='item'&&row.item.key==='10')));
+ assert.ok(pages.every(page=>page.columns[1].part===0));
 });
