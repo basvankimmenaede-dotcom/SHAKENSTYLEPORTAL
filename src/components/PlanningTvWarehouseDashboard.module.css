@@ -19,7 +19,7 @@
   --date-font: clamp(12px, .78vw, 30px);
   --project-font: clamp(16px, 1.08vw, 42px);
   --vehicle-font: clamp(12px, .82vw, 32px);
-  /* Both rows use two units; long inline folder paths may wrap to two lines. */
+  /* Material rows and wrapped folder paths use two units. Single-line folders use 1.25. */
   --row-unit: max(clamp(11px, .65vw, 25px), calc(var(--item-font) * 1.06 + 1px), calc(var(--folder-font) * 1.06 + 1px));
   height: 100dvh;
   overflow: hidden;
@@ -213,6 +213,9 @@
   padding: 0 var(--tv-inset);
   border-bottom: 1px solid var(--tv-line);
 }
+.folderRow[data-compact=true] { height: calc(var(--row-unit) * 1.25); }
+.folderMeasure { position: absolute; inset: 0 0 auto; height: 0; overflow: hidden; padding: 0 calc(var(--tv-inset) + 1px); visibility: hidden; pointer-events: none; }
+.folderMeasure .folderRow { height: auto; }
 .folderRow svg { flex: none; color: #e2d9cd; }
 .folderLabel { min-width: 0; flex: 1; line-height: 1.06; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .folderLabel small { color: #bfb7ae; font-size: var(--folder-parent); font-weight: 600; }

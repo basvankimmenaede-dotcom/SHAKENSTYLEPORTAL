@@ -535,3 +535,13 @@ test('warehouse compact pagination accounts for taller folder headers without cl
  assert.deepEqual(plain(rows.flatMap(page=>page.filter(r=>r.kind==='item').map(r=>r.item.key))),items.map(i=>i.key));
  assert.ok(rows.every(page=>page.at(-1).kind==='item'));
 });
+
+test('warehouse uses shorter measured folder rows and allows taller wrapped headings',()=>{
+ const w=loadTs('src/lib/planning-tv-warehouse.ts',{'./planning-tv':domain});
+ const items=Array.from({length:16},(_,i)=>({key:String(i),name:'Item '+i,quantity:1,path:[i<8?'Kort':'Lang'],order:[i<8?1:2]}));
+ const cost=path=>path[0]==='Kort'?1.25:2;
+ const pages=w.materialPages(items,13,{item:2,folder:cost});
+ assert.equal(pages[0].filter(row=>row.kind==='item').length,5);
+ assert.ok(pages.every(page=>page[0].kind==='folder'&&page.at(-1).kind==='item'&&page.reduce((sum,row)=>sum+(row.kind==='folder'?cost(row.path):2),0)<=13));
+ assert.deepEqual(plain(pages.flatMap(page=>page.filter(row=>row.kind==='item').map(row=>row.item.key))),items.map(item=>item.key));
+});

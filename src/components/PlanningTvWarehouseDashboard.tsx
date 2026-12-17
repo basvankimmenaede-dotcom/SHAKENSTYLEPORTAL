@@ -10,6 +10,9 @@ import styles from './PlanningTvWarehouseDashboard.module.css';
 const dateFormat=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',weekday:'short',day:'numeric',month:'short'});
 const clock=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',hour:'2-digit',minute:'2-digit'});
 const dateLabel=(date:string)=>dateFormat.format(new Date(date.length===10?date+'T12:00:00Z':date));
+function FolderTitle({path}:{path:string[]}){
+ return <><Folder size="1.15em"/><div className={styles.folderLabel}>{path.length>1&&<small>{path.slice(0,-1).join(' / ')}{' / '}</small>}<strong>{path[path.length-1]}</strong></div></>;
+}
 export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot,onNext}:{initialSnapshot:WarehouseSnapshot|null;onSnapshot:(s:WarehouseSnapshot)=>void;onNext:()=>void}){
  const [snapshot,setSnapshot]=useState(initialSnapshot);
  const [now,setNow]=useState(Date.now);
@@ -20,14 +23,17 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
  const [paused,setPaused]=useState(false);
  const [visible,setVisible]=useState(true);
  const [capacity,setCapacity]=useState(24);
+ const [compactPaths,setCompactPaths]=useState<Set<string>>(()=>new Set());
  const [index,setIndex]=useState(0);
  const [epoch,setEpoch]=useState(Date.now);
  const [controls,setControls]=useState(true);
- const body=useRef<HTMLDivElement>(null),probe=useRef<HTMLDivElement>(null);
+ const body=useRef<HTMLDivElement>(null),probe=useRef<HTMLDivElement>(null),folderMeasure=useRef<HTMLDivElement>(null);
  const controlsTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const day=amsterdamDateKey(new Date(now));
  const data=snapshot?.date===day?snapshot:null;
- const pages=useMemo(()=>warehousePages(data?.projects??[],capacity,{item:2,folder:2}),[data,capacity]);
+ const folderPaths=useMemo(()=>new Map((data?.projects??[]).flatMap(p=>p.items.map(item=>[JSON.stringify(item.path),item.path] as const))),[data]);
+ const folderCost=useCallback((path:string[])=>compactPaths.has(JSON.stringify(path))?1.25:2,[compactPaths]);
+ const pages=useMemo(()=>warehousePages(data?.projects??[],capacity,{item:2,folder:folderCost}),[data,capacity,folderCost]);
  const current=Math.min(index,Math.max(0,pages.length-1));
  const page=pages[current];
  const state=useRef({current,count:pages.length});state.current={current,count:pages.length};
@@ -95,10 +101,22 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
   return()=>{disposed=true;controller.abort();clearInterval(t);document.removeEventListener('visibilitychange',onVisible);};
  },[day,onSnapshot]);
  useEffect(()=>{
-  const measure=()=>{if(body.current&&probe.current){const h=probe.current.getBoundingClientRect().height;if(h>0)setCapacity(Math.max(4,Math.floor((body.current.clientHeight-1)/h)));}};
+  let disposed=false;
+  const measure=()=>{
+   if(disposed||!body.current||!probe.current)return;
+   const h=probe.current.getBoundingClientRect().height;
+   if(h<=0)return;
+   setCapacity(Math.max(4,Math.floor((body.current.clientHeight-1)/h)));
+   const next=new Set<string>();
+   folderMeasure.current?.querySelectorAll<HTMLDivElement>('[data-folder-key]').forEach(row=>{
+    if(row.getBoundingClientRect().height<=Math.floor(h*1.25)-1&&row.dataset.folderKey)next.add(row.dataset.folderKey);
+   });
+   setCompactPaths(previous=>previous.size===next.size&&[...next].every(key=>previous.has(key))?previous:next);
+  };
   const observer=new ResizeObserver(measure);if(body.current)observer.observe(body.current);if(probe.current)observer.observe(probe.current);measure();
-  return()=>observer.disconnect();
- },[Boolean(page)]);
+  void document.fonts.ready.then(measure);
+  return()=>{disposed=true;observer.disconnect();};
+ },[Boolean(page),folderPaths]);
  const stale=!!data&&now-Date.parse(data.fetchedAt)>120000;
  const progress=Math.min(1,Math.max(0,(now-epoch)/WAREHOUSE_PAGE_MS));
  return <main className={styles.screen} onMouseMove={reveal} onPointerDown={reveal} onKeyDown={reveal}>
@@ -118,8 +136,8 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
       <div className={styles.count}>{p.issue?p.issue:ready?'Alles gepakt':p.hasMaterials?p.items.length+' items te pakken':'Geen pakmateriaal'}{col.parts>1&&col.part<col.parts?' · Deel '+(col.part+1)+'/'+col.parts:''}</div>
      </div>
      <div className={styles.list} ref={i===0?body:undefined}>
-      {i===0&&<div ref={probe} className={styles.probe}/>}
-      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j} title={r.name}><Folder size="1.15em"/><div className={styles.folderLabel}>{r.path.length>1&&<small>{r.path.slice(0,-1).join(' / ')}{' / '}</small>}<strong>{r.path[r.path.length-1]}</strong></div></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
+      {i===0&&<><div ref={probe} className={styles.probe}/><div ref={folderMeasure} className={styles.folderMeasure} aria-hidden="true">{Array.from(folderPaths,([key,path])=><div key={key} data-folder-key={key} className={styles.folderRow}><FolderTitle path={path}/></div>)}</div></>}
+      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} data-compact={folderCost(r.path)===1.25} key={j} title={r.name}><FolderTitle path={r.path}/></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
      </div>
     </article>;
    })}
