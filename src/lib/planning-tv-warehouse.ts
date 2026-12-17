@@ -83,22 +83,24 @@ export function remainingItems(lines:WarehouseLine[],catalog:WarehouseEquipment[
  return {items:[...items.values()].sort(compare),hasMaterials};
 }
 export type WarehouseRow={kind:'folder';name:string;path:string[];depth:number}|{kind:'item';item:WarehouseItem};
-export function materialPages(items:WarehouseItem[],capacity:number,weights={item:1,folder:1}):WarehouseRow[][]{
+type WarehouseWeights={item:number;folder:number|((path:string[])=>number)};
+export function materialPages(items:WarehouseItem[],capacity:number,weights:WarehouseWeights={item:1,folder:1}):WarehouseRow[][]{
  const pages:WarehouseRow[][]=[];let rows:WarehouseRow[]=[];let path:string[]=[];let used=0;
  const flush=()=>{if(rows.length)pages.push(rows);rows=[];path=[];used=0;};
- const cap=Math.max(weights.item+weights.folder,capacity);
  for(const item of items){
+  const folderCost=typeof weights.folder==='function'?weights.folder(item.path):weights.folder;
+  const cap=Math.max(weights.item+folderCost,capacity);
   let common=0;while(common<path.length&&path[common]===item.path[common])common++;
   // Folder breadcrumbs are one row; subfolders retain the hierarchy even on a continuation.
   const heading:WarehouseRow={kind:'folder',name:item.path.join(' / '),path:item.path,depth:Math.max(0,item.path.length-1)};
   const headingNeeded=common!==item.path.length||common!==path.length;
-  if(used+weights.item+(headingNeeded?weights.folder:0)>cap)flush();
-  if(!rows.length||path.join('\u0000')!==item.path.join('\u0000')){rows.push(heading);used+=weights.folder;}
+  if(used+weights.item+(headingNeeded?folderCost:0)>cap)flush();
+  if(!rows.length||path.join('\u0000')!==item.path.join('\u0000')){rows.push(heading);used+=folderCost;}
   rows.push({kind:'item',item});used+=weights.item;path=item.path;
  }
  flush();return pages.length?pages:[[]];
 }
-export function warehousePages(projects:WarehouseProject[],capacity:number,weights={item:1,folder:1}){
+export function warehousePages(projects:WarehouseProject[],capacity:number,weights:WarehouseWeights={item:1,folder:1}){
  const result:{columns:{project:WarehouseProject;rows:WarehouseRow[];part:number;parts:number}[]}[]=[];
  for(let i=0;i<projects.length;i+=4){
   const group=projects.slice(i,i+4).map(project=>({project,pages:materialPages(project.items,capacity,weights)}));
