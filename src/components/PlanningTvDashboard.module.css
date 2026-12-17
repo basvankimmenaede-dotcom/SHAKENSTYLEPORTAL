@@ -255,3 +255,5 @@
   .period b { text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { .controls, .progressTrack > div { transition: none; } }
+
+.brand{display:flex;align-items:center;gap:1vw}.brand :global(.brandLogoImage){width:clamp(125px,12vw,460px);height:auto;max-width:none;object-fit:contain;filter:brightness(0) invert(1)}.screen{background:#000}.heading{border-left:0;padding-left:0}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import BrandLogo from './BrandLogo';
 import { Maximize, Minimize, Pause, Play, SkipForward, X, AlertCircle } from 'lucide-react';
 import { addCalendarDays, amsterdamDateKey, amsterdamDayStart, buildTvAgendaWindow, type TvAgendaProject, type TvAgendaSnapshot } from '@/lib/planning-tv';
 import { cursorForPage, paginateTvDays, reconcileTvCursor, type TvCursor, type TvDetailItem } from '@/lib/planning-tv-display';
@@ -204,7 +205,7 @@ export default function PlanningTvDashboard({ initialSnapshot, initialError = nu
 
   return <main className={styles.screen} onMouseMove={revealControls} onPointerDown={revealControls} onKeyDown={revealControls}>
     <header className={styles.header}>
-      <div className={styles.brandBlock}><div className={styles.brand}>SHAKEN<span>STYLE</span></div><h1>Agenda<span>30 dagen</span></h1></div>
+      <div className={styles.brandBlock}><div className={styles.brand}><BrandLogo/></div><h1>Agenda<span>30 dagen</span></h1></div>
       <div className={styles.range}>{shortDateFormat.format(dateAtNoon(today))}<span>t/m</span>{shortDateFormat.format(dateAtNoon(endDay))}<small>{dateAtNoon(today).getUTCFullYear() === dateAtNoon(endDay).getUTCFullYear() ? dateAtNoon(today).getUTCFullYear() : `${dateAtNoon(today).getUTCFullYear()} / ${dateAtNoon(endDay).getUTCFullYear()}`}</small></div>
       <div className={styles.total}><strong data-testid="unique-total">{snapshot ? agenda.total : '—'}</strong><div>{agenda.total === 1 ? 'unieke klus' : 'unieke klussen'}<small>in deze 30 dagen</small></div></div>
       <div className={styles.clock}><strong suppressHydrationWarning>{timeFormat.format(new Date(now))}</strong><span>Europe/Amsterdam</span></div>

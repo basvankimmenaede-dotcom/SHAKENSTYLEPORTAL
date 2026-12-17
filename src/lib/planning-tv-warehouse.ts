@@ -6,7 +6,7 @@ export type WarehouseFolder = { id:number; name:string; parent:string|null; orde
 export type WarehouseEquipment = { id:number; folder:string|null; is_physical?:string; is_combination?:boolean };
 export type WarehouseLine = { id:number; name:string; equipment:string|null; parent:string|null; quantity_total:number|string; is_option:boolean; equipment_status_quantities:string|Record<string,number> };
 export type WarehouseItem = { key:string; name:string; quantity:number; path:string[]; order:number[] };
-export type WarehouseProject = { id:number; number:string|null; name:string; start:string; vehicles:string[]; departure:string|null; items:WarehouseItem[]; issue:string|null; hasMaterials:boolean };
+export type WarehouseProject = { id:number; number:string|null; name:string; start:string; vehicles:string[]; vehicleIssue?:boolean; departure:string|null; items:WarehouseItem[]; issue:string|null; hasMaterials:boolean };
 export type WarehouseSnapshot = { fetchedAt:string; date:string; projects:WarehouseProject[] };
 function idOf(ref:string|null|undefined){const match=ref?.match(/\/(\d+)$/);return match?Number(match[1]):null;}
 
