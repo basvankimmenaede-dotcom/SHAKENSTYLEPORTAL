@@ -10,18 +10,20 @@
   --tv-success: #a4d3b1;
   --tv-urgent: #ff9a94;
   --tv-soon: #ffc18a;
-  --folder-font: clamp(13px, .92vw, 35px);
-  --folder-parent: clamp(10px, .66vw, 25px);
-  --tv-space: clamp(12px, .84vw, 32px);
-  --tv-inset: clamp(12px, .94vw, 36px);
-  --tv-radius: max(var(--radius-lg), .72vw);
+  --folder-font: clamp(13px, .86vw, 33px);
+  --folder-parent: clamp(10px, .62vw, 24px);
+  --item-font: clamp(14px, .94vw, 36px);
+  --tv-space: clamp(8px, .62vw, 24px);
+  --tv-inset: clamp(9px, .65vw, 25px);
+  --tv-radius: max(var(--radius-md), .55vw);
   --date-font: clamp(12px, .78vw, 30px);
-  --project-font: clamp(16px, 1.16vw, 45px);
-  --vehicle-font: clamp(12px, .88vw, 34px);
-  --row: max(clamp(36px, 4.2vh, 93px), calc(clamp(14px, 1vw, 39px) * 2.4 + 2px), calc(var(--folder-font) * 2.24 + var(--folder-parent) * 1.15 + 5px));
+  --project-font: clamp(16px, 1.08vw, 42px);
+  --vehicle-font: clamp(12px, .82vw, 32px);
+  /* Two units per material, three per folder (two title lines + parent). */
+  --row-unit: max(clamp(13px, .88vw, 34px), calc(var(--item-font) * 1.12 + 1px), calc((var(--folder-font) * 2.24 + var(--folder-parent) * 1.15 + 5px) / 3));
   height: 100dvh;
   overflow: hidden;
-  padding: clamp(16px, 1.25vw, 48px);
+  padding: clamp(10px, .85vw, 33px);
   background: #000;
   color: var(--tv-text);
   display: grid;
@@ -33,16 +35,16 @@
 
 .header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--tv-space);
-  padding-bottom: var(--tv-space);
+  padding-bottom: clamp(5px, .42vw, 16px);
   border-bottom: 1px solid var(--tv-line);
 }
-.header > div:first-child { min-width: 0; }
-.brand { display: flex; align-items: center; gap: var(--tv-space); }
+.header > div:first-child { min-width: 0; display: flex; align-items: center; gap: clamp(10px, 1.15vw, 44px); }
+.brand { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: none; }
 .brand :global(.brandLogoImage) {
-  width: clamp(125px, 12vw, 460px);
+  width: clamp(125px, 10.4vw, 400px);
   height: auto;
   max-width: none;
   flex: none;
@@ -51,13 +53,13 @@
 }
 .brand span {
   color: var(--tv-muted);
-  font-size: clamp(11px, .78vw, 30px);
+  font-size: clamp(10px, .62vw, 24px);
   font-weight: 750;
   letter-spacing: .06em;
 }
 .header h1 {
-  margin: clamp(7px, .55vw, 21px) 0 0;
-  font-size: clamp(30px, 2.65vw, 102px);
+  margin: 0;
+  font-size: clamp(26px, 2.05vw, 79px);
   font-weight: 800;
   line-height: 1.08;
   letter-spacing: -.052em;
@@ -78,7 +80,7 @@
 }
 .clock {
   margin-left: var(--tv-space);
-  font-size: clamp(29px, 2.65vw, 102px);
+  font-size: clamp(29px, 2.3vw, 88px);
   line-height: 1.05;
   letter-spacing: -.04em;
   font-weight: 800;
@@ -112,9 +114,9 @@
 .projectHeader {
   display: grid;
   flex: none;
-  grid-template-rows: calc(var(--date-font) * 1.4) calc(var(--project-font) * 2.5) calc(var(--vehicle-font) * 2.5) calc(var(--date-font) * 1.5);
+  grid-template-rows: calc(var(--date-font) * 1.25) calc(var(--project-font) * 2.24) calc(var(--vehicle-font) * 2.24) calc(var(--date-font) * 1.3);
   align-items: start;
-  gap: clamp(4px, .28vw, 11px);
+  gap: clamp(2px, .16vw, 6px);
   padding: var(--tv-inset);
   background: var(--tv-panel);
   border-bottom: 1px solid var(--tv-line);
@@ -122,7 +124,7 @@
 .date {
   color: var(--tv-muted);
   font-size: var(--date-font);
-  line-height: 1.4;
+  line-height: 1.25;
   font-weight: 700;
   letter-spacing: .045em;
   text-transform: uppercase;
@@ -134,7 +136,7 @@
   margin: 0;
   min-width: 0;
   font-size: var(--project-font);
-  line-height: 1.25;
+  line-height: 1.12;
   font-weight: 800;
   letter-spacing: -.025em;
   overflow-wrap: anywhere;
@@ -146,12 +148,12 @@
 .vehicle {
   display: flex;
   align-items: flex-start;
-  align-self: center;
+  align-self: start;
   gap: .45em;
   min-width: 0;
-  max-height: calc(var(--vehicle-font) * 2.5);
+  max-height: calc(var(--vehicle-font) * 2.24);
   overflow: hidden;
-  line-height: 1.25;
+  line-height: 1.12;
   font-size: var(--vehicle-font);
   font-weight: 500;
   color: var(--tv-muted);
@@ -171,7 +173,7 @@
   color: var(--tv-text);
   font-size: var(--date-font);
   font-weight: 750;
-  line-height: 1.4;
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -192,16 +194,17 @@
   overflow: hidden;
   padding: 0 var(--tv-inset);
 }
-.probe { position: absolute; height: var(--row); visibility: hidden; pointer-events: none; }
+.probe { position: absolute; height: var(--row-unit); visibility: hidden; pointer-events: none; }
 .folderRow, .itemRow {
-  height: var(--row);
+  flex: none;
   display: flex;
   align-items: center;
   gap: .55em;
   min-width: 0;
-  line-height: 1.2;
+  line-height: 1.12;
 }
 .folderRow {
+  height: calc(var(--row-unit) * 3);
   background: #302d29;
   color: var(--tv-text);
   font-size: var(--folder-font);
@@ -223,11 +226,12 @@
   overflow: hidden;
 }
 .itemRow {
-  font-size: clamp(14px, 1vw, 39px);
+  height: calc(var(--row-unit) * 2);
+  font-size: var(--item-font);
   font-weight: 500;
   border-bottom: 1px solid var(--tv-line);
 }
-.itemRow strong { flex: none; min-width: 2.7em; color: var(--tv-text); font-weight: 800; }
+.itemRow strong { flex: none; min-width: 2.4em; color: var(--tv-text); font-weight: 800; }
 .itemRow span { flex: 1; }
 .ready, .readyMuted {
   display: flex;
@@ -235,7 +239,7 @@
   align-items: center;
   justify-content: center;
   gap: .6em;
-  padding: 2em .5em;
+  padding: 1.2em .5em;
   text-align: center;
   color: var(--tv-success);
   font-weight: 750;
@@ -247,7 +251,7 @@
   display: flex;
   align-items: center;
   gap: var(--tv-space);
-  padding-top: clamp(5px, .38vw, 15px);
+  padding-top: 0;
   color: var(--tv-muted);
   font-size: clamp(11px, .76vw, 29px);
 }

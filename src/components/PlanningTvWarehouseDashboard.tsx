@@ -19,7 +19,7 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
  const [denied,setDenied]=useState(false);
  const [paused,setPaused]=useState(false);
  const [visible,setVisible]=useState(true);
- const [capacity,setCapacity]=useState(12);
+ const [capacity,setCapacity]=useState(24);
  const [index,setIndex]=useState(0);
  const [epoch,setEpoch]=useState(Date.now);
  const [controls,setControls]=useState(true);
@@ -27,7 +27,7 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
  const controlsTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const day=amsterdamDateKey(new Date(now));
  const data=snapshot?.date===day?snapshot:null;
- const pages=useMemo(()=>warehousePages(data?.projects??[],capacity),[data,capacity]);
+ const pages=useMemo(()=>warehousePages(data?.projects??[],capacity,{item:2,folder:3}),[data,capacity]);
  const current=Math.min(index,Math.max(0,pages.length-1));
  const page=pages[current];
  const state=useRef({current,count:pages.length});state.current={current,count:pages.length};
@@ -95,7 +95,7 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
   return()=>{disposed=true;controller.abort();clearInterval(t);document.removeEventListener('visibilitychange',onVisible);};
  },[day,onSnapshot]);
  useEffect(()=>{
-  const measure=()=>{if(body.current&&probe.current){const h=probe.current.getBoundingClientRect().height;if(h>0)setCapacity(Math.max(2,Math.floor(body.current.clientHeight/h)));}};
+  const measure=()=>{if(body.current&&probe.current){const h=probe.current.getBoundingClientRect().height;if(h>0)setCapacity(Math.max(5,Math.floor((body.current.clientHeight-1)/h)));}};
   const observer=new ResizeObserver(measure);if(body.current)observer.observe(body.current);if(probe.current)observer.observe(probe.current);measure();
   return()=>observer.disconnect();
  },[Boolean(page)]);
