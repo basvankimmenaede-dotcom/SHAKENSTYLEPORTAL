@@ -27,7 +27,7 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
  const controlsTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const day=amsterdamDateKey(new Date(now));
  const data=snapshot?.date===day?snapshot:null;
- const pages=useMemo(()=>warehousePages(data?.projects??[],capacity,{item:2,folder:3}),[data,capacity]);
+ const pages=useMemo(()=>warehousePages(data?.projects??[],capacity,{item:2,folder:2}),[data,capacity]);
  const current=Math.min(index,Math.max(0,pages.length-1));
  const page=pages[current];
  const state=useRef({current,count:pages.length});state.current={current,count:pages.length};
@@ -95,7 +95,7 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
   return()=>{disposed=true;controller.abort();clearInterval(t);document.removeEventListener('visibilitychange',onVisible);};
  },[day,onSnapshot]);
  useEffect(()=>{
-  const measure=()=>{if(body.current&&probe.current){const h=probe.current.getBoundingClientRect().height;if(h>0)setCapacity(Math.max(5,Math.floor((body.current.clientHeight-1)/h)));}};
+  const measure=()=>{if(body.current&&probe.current){const h=probe.current.getBoundingClientRect().height;if(h>0)setCapacity(Math.max(4,Math.floor((body.current.clientHeight-1)/h)));}};
   const observer=new ResizeObserver(measure);if(body.current)observer.observe(body.current);if(probe.current)observer.observe(probe.current);measure();
   return()=>observer.disconnect();
  },[Boolean(page)]);
@@ -119,7 +119,7 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
      </div>
      <div className={styles.list} ref={i===0?body:undefined}>
       {i===0&&<div ref={probe} className={styles.probe}/>}
-      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j} title={r.name}><Folder size="1.15em"/><div className={styles.folderLabel}>{r.path.length>1&&<small>{r.path.slice(0,-1).join(' / ')}</small>}<strong>{r.path[r.path.length-1]}</strong></div></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
+      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j} title={r.name}><Folder size="1.15em"/><div className={styles.folderLabel}>{r.path.length>1&&<small>{r.path.slice(0,-1).join(' / ')}{' / '}</small>}<strong>{r.path[r.path.length-1]}</strong></div></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
      </div>
     </article>;
    })}
