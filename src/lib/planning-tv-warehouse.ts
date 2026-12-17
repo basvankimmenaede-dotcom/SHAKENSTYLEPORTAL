@@ -83,20 +83,21 @@ export function remainingItems(lines:WarehouseLine[],catalog:WarehouseEquipment[
  return {items:[...items.values()].sort(compare),hasMaterials};
 }
 export type WarehouseRow={kind:'folder';name:string;path:string[];depth:number}|{kind:'item';item:WarehouseItem};
-type WarehouseWeights={item:number;folder:number|((path:string[])=>number)};
+type WarehouseWeights={item:number|((item:WarehouseItem)=>number);folder:number|((path:string[])=>number)};
 export function materialPages(items:WarehouseItem[],capacity:number,weights:WarehouseWeights={item:1,folder:1}):WarehouseRow[][]{
  const pages:WarehouseRow[][]=[];let rows:WarehouseRow[]=[];let path:string[]=[];let used=0;
  const flush=()=>{if(rows.length)pages.push(rows);rows=[];path=[];used=0;};
  for(const item of items){
   const folderCost=typeof weights.folder==='function'?weights.folder(item.path):weights.folder;
-  const cap=Math.max(weights.item+folderCost,capacity);
+  const itemCost=typeof weights.item==='function'?weights.item(item):weights.item;
+  const cap=Math.max(itemCost+folderCost,capacity);
   let common=0;while(common<path.length&&path[common]===item.path[common])common++;
   // Folder breadcrumbs are one row; subfolders retain the hierarchy even on a continuation.
   const heading:WarehouseRow={kind:'folder',name:item.path.join(' / '),path:item.path,depth:Math.max(0,item.path.length-1)};
   const headingNeeded=common!==item.path.length||common!==path.length;
-  if(used+weights.item+(headingNeeded?folderCost:0)>cap)flush();
+  if(used+itemCost+(headingNeeded?folderCost:0)>cap)flush();
   if(!rows.length||path.join('\u0000')!==item.path.join('\u0000')){rows.push(heading);used+=folderCost;}
-  rows.push({kind:'item',item});used+=weights.item;path=item.path;
+  rows.push({kind:'item',item});used+=itemCost;path=item.path;
  }
  flush();return pages.length?pages:[[]];
 }

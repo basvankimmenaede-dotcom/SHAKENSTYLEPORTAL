@@ -4,12 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, Folder, Truck, Pause, Play, SkipForward, Maximize } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { addCalendarDays, amsterdamDateKey } from '@/lib/planning-tv';
-import { WAREHOUSE_PAGE_MS, warehouseAttention, warehousePages, type WarehouseSnapshot, type WarehouseProject } from '@/lib/planning-tv-warehouse';
+import { WAREHOUSE_PAGE_MS, warehouseAttention, warehousePages, type WarehouseSnapshot, type WarehouseProject, type WarehouseItem } from '@/lib/planning-tv-warehouse';
 import styles from './PlanningTvWarehouseDashboard.module.css';
 
 const dateFormat=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',weekday:'short',day:'numeric',month:'short'});
 const clock=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',hour:'2-digit',minute:'2-digit'});
 const dateLabel=(date:string)=>dateFormat.format(new Date(date.length===10?date+'T12:00:00Z':date));
+const itemKey=(item:WarehouseItem)=>JSON.stringify([item.name,item.quantity]);
+const quantityFormat=new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2});
+function ItemTitle({item}:{item:WarehouseItem}){
+ return <><strong>{quantityFormat.format(item.quantity)}×</strong><span>{item.name}</span></>;
+}
 function FolderTitle({path}:{path:string[]}){
  return <><Folder size="1.15em"/><div className={styles.folderLabel}>{path.length>1&&<small>{path.slice(0,-1).join(' / ')}{' / '}</small>}<strong>{path[path.length-1]}</strong></div></>;
 }
@@ -24,6 +29,7 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
  const [visible,setVisible]=useState(true);
  const [capacity,setCapacity]=useState(24);
  const [compactPaths,setCompactPaths]=useState<Set<string>>(()=>new Set());
+ const [compactItems,setCompactItems]=useState<Set<string>>(()=>new Set());
  const [index,setIndex]=useState(0);
  const [epoch,setEpoch]=useState(Date.now);
  const [controls,setControls]=useState(true);
@@ -32,8 +38,10 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
  const day=amsterdamDateKey(new Date(now));
  const data=snapshot?.date===day?snapshot:null;
  const folderPaths=useMemo(()=>new Map((data?.projects??[]).flatMap(p=>p.items.map(item=>[JSON.stringify(item.path),item.path] as const))),[data]);
+ const measuredItems=useMemo(()=>new Map((data?.projects??[]).flatMap(p=>p.items.map(item=>[itemKey(item),item] as const))),[data]);
+ const itemCost=useCallback((item:WarehouseItem)=>compactItems.has(itemKey(item))?1.25:2,[compactItems]);
  const folderCost=useCallback((path:string[])=>compactPaths.has(JSON.stringify(path))?1.25:2,[compactPaths]);
- const pages=useMemo(()=>warehousePages(data?.projects??[],capacity,{item:2,folder:folderCost}),[data,capacity,folderCost]);
+ const pages=useMemo(()=>warehousePages(data?.projects??[],capacity,{item:itemCost,folder:folderCost}),[data,capacity,itemCost,folderCost]);
  const current=Math.min(index,Math.max(0,pages.length-1));
  const page=pages[current];
  const state=useRef({current,count:pages.length});state.current={current,count:pages.length};
@@ -108,15 +116,20 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
    if(h<=0)return;
    setCapacity(Math.max(4,Math.floor((body.current.clientHeight-1)/h)));
    const next=new Set<string>();
+   const nextItems=new Set<string>();
    folderMeasure.current?.querySelectorAll<HTMLDivElement>('[data-folder-key]').forEach(row=>{
     if(row.getBoundingClientRect().height<=Math.floor(h*1.25)-1&&row.dataset.folderKey)next.add(row.dataset.folderKey);
    });
+   folderMeasure.current?.querySelectorAll<HTMLDivElement>('[data-item-key]').forEach(row=>{
+    if(row.getBoundingClientRect().height<=Math.floor(h*1.25)-1&&row.dataset.itemKey)nextItems.add(row.dataset.itemKey);
+   });
    setCompactPaths(previous=>previous.size===next.size&&[...next].every(key=>previous.has(key))?previous:next);
+   setCompactItems(previous=>previous.size===nextItems.size&&[...nextItems].every(key=>previous.has(key))?previous:nextItems);
   };
   const observer=new ResizeObserver(measure);if(body.current)observer.observe(body.current);if(probe.current)observer.observe(probe.current);measure();
   void document.fonts.ready.then(measure);
   return()=>{disposed=true;observer.disconnect();};
- },[Boolean(page),folderPaths]);
+ },[page?.columns[0]?.project.id,folderPaths,measuredItems]);
  const stale=!!data&&now-Date.parse(data.fetchedAt)>120000;
  const progress=Math.min(1,Math.max(0,(now-epoch)/WAREHOUSE_PAGE_MS));
  return <main className={styles.screen} onMouseMove={reveal} onPointerDown={reveal} onKeyDown={reveal}>
@@ -136,8 +149,8 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
       <div className={styles.count}>{p.issue?p.issue:ready?'Alles gepakt':p.hasMaterials?p.items.length+' items te pakken':'Geen pakmateriaal'}{col.parts>1&&col.part<col.parts?' · Deel '+(col.part+1)+'/'+col.parts:''}</div>
      </div>
      <div className={styles.list} ref={i===0?body:undefined}>
-      {i===0&&<><div ref={probe} className={styles.probe}/><div ref={folderMeasure} className={styles.folderMeasure} aria-hidden="true">{Array.from(folderPaths,([key,path])=><div key={key} data-folder-key={key} className={styles.folderRow}><FolderTitle path={path}/></div>)}</div></>}
-      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} data-compact={folderCost(r.path)===1.25} key={j} title={r.name}><FolderTitle path={r.path}/></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
+      {i===0&&<><div ref={probe} className={styles.probe}/><div ref={folderMeasure} className={styles.folderMeasure} aria-hidden="true">{Array.from(folderPaths,([key,path])=><div key={key} data-folder-key={key} className={styles.folderRow}><FolderTitle path={path}/></div>)}{Array.from(measuredItems,([key,item])=><div key={key} data-item-key={key} className={styles.itemRow}><ItemTitle item={item}/></div>)}</div></>}
+      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} data-compact={folderCost(r.path)===1.25} key={j} title={r.name}><FolderTitle path={r.path}/></div>:<div className={styles.itemRow} data-compact={itemCost(r.item)===1.25} title={r.item.name} key={j}><ItemTitle item={r.item}/></div>)}
      </div>
     </article>;
    })}
