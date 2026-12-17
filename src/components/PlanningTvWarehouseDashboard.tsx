@@ -2,8 +2,9 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, Folder, Truck, Pause, Play, SkipForward, Maximize } from 'lucide-react';
+import BrandLogo from './BrandLogo';
 import { addCalendarDays, amsterdamDateKey } from '@/lib/planning-tv';
-import { WAREHOUSE_PAGE_MS, warehousePages, type WarehouseSnapshot } from '@/lib/planning-tv-warehouse';
+import { WAREHOUSE_PAGE_MS, warehousePages, type WarehouseSnapshot, type WarehouseProject } from '@/lib/planning-tv-warehouse';
 import styles from './PlanningTvWarehouseDashboard.module.css';
 
 const dateFormat=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',weekday:'short',day:'numeric',month:'short'});
@@ -13,6 +14,8 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
  const [snapshot,setSnapshot]=useState(initialSnapshot);
  const [now,setNow]=useState(Date.now);
  const [error,setError]=useState('');
+ const [loading,setLoading]=useState(false);
+ const snapshotRef=useRef(snapshot);snapshotRef.current=snapshot;
  const [denied,setDenied]=useState(false);
  const [paused,setPaused]=useState(false);
  const [visible,setVisible]=useState(true);
@@ -44,25 +47,52 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
   if(!data&&!error)return;
   const timer=setTimeout(advance,WAREHOUSE_PAGE_MS);return()=>clearTimeout(timer);
  },[epoch,paused,visible,denied,Boolean(data),Boolean(error),advance]);
+
  useEffect(()=>{
-  let disposed=false,running=false,blocked=false;let controller:AbortController|null=null;
+  let disposed=false,running=false,blocked=false;
+  const controller=new AbortController();
+  async function get(path:string){
+   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(35000)]);
+   const response=await fetch(path,{cache:'no-store',signal});
+   if(response.status===401||response.status===403){blocked=true;if(!disposed){setDenied(true);setError('Geen toegang meer. Log opnieuw in.');}throw new Error('access');}
+   if(!response.ok)throw new Error('refresh');
+   return response.json();
+  }
+  function publish(value:WarehouseSnapshot){if(disposed)return;snapshotRef.current=value;setSnapshot(value);onSnapshot(value);}
   async function refresh(){
    if(disposed||running||blocked)return;
-   running=true;controller=new AbortController();
-   const timeout=setTimeout(()=>controller?.abort(),55000);
+   running=true;setLoading(true);
    try{
-    const response=await fetch('/api/planning/tv/warehouse',{cache:'no-store',signal:controller.signal});
-    if(response.status===401||response.status===403){blocked=true;if(!disposed){setDenied(true);setError('Geen toegang meer. Log opnieuw in.');}return;}
-    if(!response.ok)throw new Error('refresh');
-    const incoming:WarehouseSnapshot=await response.json();
+    const incoming:WarehouseSnapshot=await get('/api/planning/tv/warehouse');
     if(!Array.isArray(incoming.projects)||incoming.date!==day||!Number.isFinite(Date.parse(incoming.fetchedAt)))throw new Error('snapshot');
-    if(!disposed){setSnapshot(incoming);onSnapshot(incoming);setError('');}
-   }catch{if(!disposed)setError('Rentman niet actueel · laatste complete gegevens blijven zichtbaar.');}
-   finally{clearTimeout(timeout);running=false;}
+    const previous=snapshotRef.current?.date===day?snapshotRef.current:null;
+    const known=new Map(previous?.projects.map(p=>[p.id,p]));
+    let working={...incoming,projects:incoming.projects.map(p=>{const old=known.get(p.id);return old&&!old.issue?{...old,name:p.name,start:p.start,number:p.number}:p;})};
+    publish(working);setError('');
+    let failed=false;
+    // Open the index immediately, then fetch at most three project details at once.
+    for(let i=0;i<incoming.projects.length&&!disposed&&!blocked;i+=3){
+     await Promise.all(incoming.projects.slice(i,i+3).map(async p=>{
+      let detail:WarehouseProject;
+      try{
+       detail=await get('/api/planning/tv/warehouse?project='+p.id);
+       if(detail.id!==p.id||!Array.isArray(detail.items))throw new Error('detail');
+       if(detail.issue||detail.vehicleIssue)failed=true;
+      }catch{failed=true;detail={...p,issue:'Materialen tijdelijk niet beschikbaar'};}
+      if(disposed)return;
+      const old=known.get(p.id);
+      if(detail.issue&&old&&!old.issue)detail={...detail,items:old.items,hasMaterials:old.hasMaterials,issue:'Materiaalstatus niet actueel'};
+      working={...working,projects:working.projects.map(x=>x.id===p.id?detail:x)};
+      publish(working);
+     }));
+    }
+    if(!disposed){if(!failed&&!blocked)publish({...working,fetchedAt:new Date().toISOString()});else setError('Niet alle projectgegevens zijn actueel; zie de melding per project.');}
+   }catch{if(!disposed&&!blocked)setError('Rentman tijdelijk niet beschikbaar. We proberen het opnieuw.');}
+   finally{running=false;if(!disposed)setLoading(false);}
   }
   void refresh();const t=setInterval(()=>{if(!document.hidden)void refresh();},30000);
   const onVisible=()=>{if(!document.hidden)void refresh();};document.addEventListener('visibilitychange',onVisible);
-  return()=>{disposed=true;controller?.abort();clearInterval(t);document.removeEventListener('visibilitychange',onVisible);};
+  return()=>{disposed=true;controller.abort();clearInterval(t);document.removeEventListener('visibilitychange',onVisible);};
  },[day,onSnapshot]);
  useEffect(()=>{
   const measure=()=>{if(body.current&&probe.current){const h=probe.current.getBoundingClientRect().height;if(h>0)setCapacity(Math.max(2,Math.floor(body.current.clientHeight/h)));}};
@@ -72,7 +102,7 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
  const stale=!!data&&now-Date.parse(data.fetchedAt)>120000;
  const progress=Math.min(1,Math.max(0,(now-epoch)/WAREHOUSE_PAGE_MS));
  return <main className={styles.screen} onMouseMove={reveal} onPointerDown={reveal} onKeyDown={reveal}>
-  <header className={styles.header}><div><div className={styles.brand}>SHAKEN<span>STYLE</span> · MAGAZIJN</div><h1>Nog te pakken</h1></div><div className={styles.period}>{dateLabel(day)} – {dateLabel(addCalendarDays(day,6))}<small>{data?data.projects.length+' projecten':'Rentman laden'}</small></div><strong className={styles.clock} suppressHydrationWarning>{clock.format(new Date(now))}</strong></header>
+  <header className={styles.header}><div><div className={styles.brand}><BrandLogo/><span>MAGAZIJN</span></div><h1>Nog te pakken</h1></div><div className={styles.period}>{dateLabel(day)} – {dateLabel(addCalendarDays(day,6))}<small>{data?data.projects.length+' projecten':'Rentman laden'}</small></div><strong className={styles.clock} suppressHydrationWarning>{clock.format(new Date(now))}</strong></header>
   <section className={styles.grid}>
    {Array.from({length:4},(_,i)=>{
     const col=page?.columns[i];if(!col)return <div key={'blank'+i} className={styles.emptyColumn}>{i===0&&!page?(data?'Geen projecten in deze 7 dagen':error?'Magazijngegevens niet beschikbaar':'Magazijngegevens worden geladen…'):null}</div>;
@@ -81,17 +111,17 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
      <div className={styles.projectHeader}>
       <div className={styles.date}>{dateLabel(p.start)}{p.number?' · #'+p.number:''}</div>
       <h2>{p.name}</h2>
-      <div className={styles.vehicle}><Truck size="1em"/><span>{p.vehicles.length?p.vehicles.join(' · '):'Geen voertuig gepland'}</span>{p.departure&&<small>{clock.format(new Date(p.departure))}</small>}</div>
-      <div className={styles.count}>{p.issue?'Status onbekend':ready?'Alles gepakt':p.hasMaterials?p.items.length+' verschillende items':'Geen pakmateriaal'}{col.parts>1&&col.part<col.parts?' · Deel '+(col.part+1)+'/'+col.parts:''}</div>
+      <div className={styles.vehicle}><Truck size="1em"/><span>{p.vehicleIssue?'Voertuigstatus onbekend':p.vehicles.length?p.vehicles.join(' · '):'Geen voertuig gepland'}</span>{p.departure&&<small>{clock.format(new Date(p.departure))}</small>}</div>
+      <div className={styles.count}>{p.issue?p.issue:ready?'Alles gepakt':p.hasMaterials?p.items.length+' verschillende items':'Geen pakmateriaal'}{col.parts>1&&col.part<col.parts?' · Deel '+(col.part+1)+'/'+col.parts:''}</div>
      </div>
      <div className={styles.list} ref={i===0?body:undefined}>
       {i===0&&<div ref={probe} className={styles.probe}/>}
-      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue?<div>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.part>=col.parts?<div className={styles.readyMuted}>Alle open items getoond</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j}><Folder size="1em"/><span>{r.name}</span></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
+      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.part>=col.parts?<div className={styles.readyMuted}>Alle open items getoond</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j}><Folder size="1em"/><span>{r.name}</span></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
      </div>
     </article>;
    })}
   </section>
-  <footer className={styles.footer}><span className={error||stale?styles.warning:''}>{error|| (stale?'Rentman · gegevens ouder dan 2 minuten':data?'Rentman · bijgewerkt '+clock.format(new Date(data.fetchedAt)):'Rentman laden')}{denied&&<a href="/login"> Inloggen</a>}</span><span>Pagina {current+1} / {Math.max(1,pages.length)}</span><div className={styles.progress}><i style={{width:paused?'0%':progress*100+'%'}}/></div></footer>
+  <footer className={styles.footer}><span className={error||stale?styles.warning:''}>{error|| (stale?'Rentman · gegevens ouder dan 2 minuten':loading?'Rentman · projecten laden…':data?'Rentman · bijgewerkt '+clock.format(new Date(data.fetchedAt)):'Rentman laden')}{denied&&<a href="/login"> Inloggen</a>}</span><span>Pagina {current+1} / {Math.max(1,pages.length)}</span><div className={styles.progress}><i style={{width:paused?'0%':progress*100+'%'}}/></div></footer>
   <nav className={styles.controls+(controls?' '+styles.controlsVisible:'')} aria-label="TV bediening"><button onClick={()=>{setPaused(v=>!v);setEpoch(Date.now());}}>{paused?<Play size={18}/>:<Pause size={18}/>} {paused?'Hervatten':'Pauze'}</button><button onClick={advance}><SkipForward size={18}/> Volgende</button><button onClick={()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(()=>{});else void document.documentElement.requestFullscreen().catch(()=>{});}}><Maximize size={18}/> Schermvullend</button></nav>
  </main>;
 }

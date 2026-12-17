@@ -481,3 +481,21 @@ test('warehouse uses today plus six Amsterdam calendar dates',()=>{
  const projects=[p(1,'2026-12-17T01:00:00+01:00','2026-12-17T02:00:00+01:00'),p(2,'2026-12-23T23:00:00+01:00','2026-12-24T01:00:00+01:00'),p(3,'2026-12-24T00:00:00+01:00','2026-12-24T01:00:00+01:00')];
  assert.deepEqual(plain(w.warehouseProjects({projects},'2026-12-17').map(p=>p.id)),[1,2]);
 });
+
+test('warehouse API checks planning permission before reading index or project details',async()=>{
+ for(const level of ['none','view']){
+  let indexReads=0,detailReads=0;
+  const route=loadTs('src/app/api/planning/tv/warehouse/route.ts',{
+   'next/server':{NextResponse:{json:(body,options={})=>({body,status:options.status??200,headers:options.headers})}},
+   '@/lib/auth':{getUserPermissionLevel:async()=>level,permissionAtLeast:l=>['view','manage'].includes(l)},
+   '@/lib/supabase/server':{createClient:async()=>({auth:{getUser:async()=>({data:{user:{id:'u'}},error:null})},from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{role:'warehouse'},error:null})})})})})},
+   '@/lib/planning-tv':domain,
+   '@/lib/rentman-planning-warehouse':{getWarehouseIndex:async()=>{indexReads++;return {projects:[]};},getWarehouseProject:async(date,id)=>{detailReads++;return {id};}}
+  });
+  const a=await route.GET({url:'https://example.test/api/planning/tv/warehouse'});
+  const b=await route.GET({url:'https://example.test/api/planning/tv/warehouse?project=123'});
+  assert.equal(a.status,level==='view'?200:403);assert.equal(b.status,level==='view'?200:403);
+  assert.equal(indexReads,level==='view'?1:0);assert.equal(detailReads,level==='view'?1:0);
+  assert.match(a.headers['Cache-Control'],/private, no-store/);
+ }
+});

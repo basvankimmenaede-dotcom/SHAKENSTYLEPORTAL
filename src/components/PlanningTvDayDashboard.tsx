@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, useCallback, type CSSProperties } from 'react';
 import { Maximize, Minimize, Pause, Play, SkipForward, Truck, Users } from 'lucide-react';
+import BrandLogo from './BrandLogo';
 import { addCalendarDays, amsterdamDateKey } from '@/lib/planning-tv';
 import { DAY_PHASE_MS, dayTimeline, bookingLanes, snapshotCoversDay, type TvDayRow, type TvDaySnapshot } from '@/lib/planning-tv-day';
 import styles from './PlanningTvDayDashboard.module.css';
@@ -126,7 +127,7 @@ export default function PlanningTvDayDashboard({phase,onNext}:{phase:'today'|'to
   const axisStyle={'--hour-width':(100*HOUR/(timeline.end-timeline.start))+'%','--vehicles':Math.max(1,timeline.vehicles.length)} as CSSProperties;
   return <main className={styles.screen} style={axisStyle} onMouseMove={reveal} onPointerDown={reveal} onKeyDown={reveal} data-phase={phase}>
     <header className={styles.header}>
-      <div className={styles.heading}><div className={styles.brand}>SHAKEN<span>STYLE</span> <small>· {label.toUpperCase()}</small></div><h1>{dateFormat.format(new Date(date+'T12:00:00Z'))}</h1></div>
+      <div className={styles.heading}><div className={styles.brand}><BrandLogo/> <small>· {label.toUpperCase()}</small></div><h1>{dateFormat.format(new Date(date+'T12:00:00Z'))}</h1></div>
       <div className={styles.metrics}>
         <div><strong>{data?timeline.people.length:'—'}</strong><span>Medewerkers</span></div>
         <div><strong>{data?timeline.projectCount:'—'}</strong><span>Projecten</span></div>
