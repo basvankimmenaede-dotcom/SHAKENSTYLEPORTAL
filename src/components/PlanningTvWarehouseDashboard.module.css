@@ -8,13 +8,17 @@
   --tv-subtle: var(--black-2);
   --tv-line: #393530;
   --tv-success: #a4d3b1;
+  --tv-urgent: #ff9a94;
+  --tv-soon: #ffc18a;
+  --folder-font: clamp(13px, .92vw, 35px);
+  --folder-parent: clamp(10px, .66vw, 25px);
   --tv-space: clamp(12px, .84vw, 32px);
   --tv-inset: clamp(12px, .94vw, 36px);
   --tv-radius: max(var(--radius-lg), .72vw);
   --date-font: clamp(12px, .78vw, 30px);
   --project-font: clamp(16px, 1.16vw, 45px);
   --vehicle-font: clamp(12px, .88vw, 34px);
-  --row: max(clamp(36px, 4.5vh, 101px), calc(clamp(14px, 1vw, 39px) * 2.4 + 2px));
+  --row: max(clamp(36px, 4.2vh, 93px), calc(clamp(14px, 1vw, 39px) * 2.4 + 2px), calc(var(--folder-font) * 2.24 + var(--folder-parent) * 1.15 + 5px));
   height: 100dvh;
   overflow: hidden;
   padding: clamp(16px, 1.25vw, 48px);
@@ -172,6 +176,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.column[data-attention=today] { border-color: #9c4f4b; }
+.column[data-attention=today] .projectHeader { box-shadow: inset 0 3px 0 var(--tv-urgent); }
+.column[data-attention=today] .date, .column[data-attention=today] .count { color: var(--tv-urgent); }
+.column[data-attention=tomorrow] .projectHeader { box-shadow: inset 0 3px 0 var(--tv-soon); }
+.column[data-attention=tomorrow] .date, .column[data-attention=tomorrow] .count, .vehicle[data-warning=true] { color: var(--tv-soon); }
+.column[data-attention=issue] .count { color: var(--tv-urgent); }
+.column[data-attention=loading] .count { color: var(--tv-muted); }
 .column[data-ready=true] .count { color: var(--tv-success); }
 
 .list {
@@ -191,16 +202,19 @@
   line-height: 1.2;
 }
 .folderRow {
-  background: var(--tv-subtle);
-  color: #d8d2ca;
-  font-size: clamp(12px, .85vw, 33px);
+  background: #302d29;
+  color: var(--tv-text);
+  font-size: var(--folder-font);
   font-weight: 750;
   margin: 0 calc(-1 * var(--tv-inset));
   padding: 0 var(--tv-inset);
   border-bottom: 1px solid var(--tv-line);
 }
-.folderRow svg { flex: none; color: var(--tv-muted); }
-.folderRow span, .itemRow span {
+.folderRow svg { flex: none; color: #e2d9cd; }
+.folderLabel { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; flex: 1; }
+.folderLabel small { color: #bfb7ae; font-size: var(--folder-parent); line-height: 1.15; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folderLabel strong { color: var(--tv-text); font-size: var(--folder-font); font-weight: 800; letter-spacing: -.015em; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.itemRow span {
   min-width: 0;
   overflow-wrap: anywhere;
   display: -webkit-box;
