@@ -110,13 +110,13 @@ export default function PlanningTvWarehouseDashboard({initialSnapshot,onSnapshot
     return <article className={styles.column} key={p.id} data-ready={ready}>
      <div className={styles.projectHeader}>
       <div className={styles.date}>{dateLabel(p.start)}{p.number?' · #'+p.number:''}</div>
-      <h2>{p.name}</h2>
+      <h2 title={p.name}>{p.name.replace(/^\s*\d{1,2}[.\/-]\d{1,2}\s*\|\s*/, '')}</h2>
       <div className={styles.vehicle}><Truck size="1em"/><span>{p.vehicleIssue?'Voertuigstatus onbekend':p.vehicles.length?p.vehicles.join(' · '):'Geen voertuig gepland'}</span>{p.departure&&<small>{clock.format(new Date(p.departure))}</small>}</div>
       <div className={styles.count}>{p.issue?p.issue:ready?'Alles gepakt':p.hasMaterials?p.items.length+' verschillende items':'Geen pakmateriaal'}{col.parts>1&&col.part<col.parts?' · Deel '+(col.part+1)+'/'+col.parts:''}</div>
      </div>
      <div className={styles.list} ref={i===0?body:undefined}>
       {i===0&&<div ref={probe} className={styles.probe}/>}
-      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.part>=col.parts?<div className={styles.readyMuted}>Alle open items getoond</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j}><Folder size="1em"/><span>{r.name}</span></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
+      {ready?<div className={styles.ready}><CheckCircle size="2.4em"/>Alles gepakt</div>:p.issue&&!p.items.length?<div className={styles.readyMuted}>{p.issue}</div>:!p.hasMaterials?<div className={styles.readyMuted}>Geen pakmateriaal</div>:col.rows.map((r,j)=>r.kind==='folder'?<div className={styles.folderRow} key={j}><Folder size="1em"/><span>{r.name}</span></div>:<div className={styles.itemRow} key={j}><strong>{new Intl.NumberFormat('nl-NL',{maximumFractionDigits:2}).format(r.item.quantity)}×</strong><span>{r.item.name}</span></div>)}
      </div>
     </article>;
    })}

@@ -6,3 +6,25 @@
 .footer{display:flex;align-items:center;gap:1vw;font-size:clamp(11px,.8vw,30px);color:#a8afb7}.footer>span:first-child{flex:1}.warning{color:#f6be91!important}.progress{width:12vw;height:5px;background:#353a40;border-radius:4px;overflow:hidden}.progress i{display:block;height:100%;background:var(--accent)}.controls{position:fixed;bottom:2.8vh;right:1.4vw;display:flex;gap:5px;opacity:0;pointer-events:none;transition:opacity .15s}.controlsVisible{opacity:1;pointer-events:auto}.controls button{display:flex;align-items:center;gap:5px;border:1px solid #555;background:#292d31;color:white;padding:8px 12px;border-radius:6px;cursor:pointer}
 
 .brand{display:flex;align-items:center;gap:1vw;letter-spacing:.08em}.brand :global(.brandLogoImage){width:clamp(125px,12vw,460px);height:auto;max-width:none;flex:none;object-fit:contain;filter:brightness(0) invert(1)}.brand span{font-size:.85em;color:#f37021}.header>div:first-child{border-left:0;padding-left:0}.projectHeader h2{font-weight:800}.screen{font-family:inherit}.folderRow{color:#f37021;background:#242424}.count{color:#f37021}
+
+/* Equal-height header tracks: date, title, vehicle and remaining count align across all columns. */
+.projectHeader{
+ --date-font:clamp(11px,.8vw,32px);
+ --project-font:clamp(15px,1.18vw,46px);
+ --vehicle-font:clamp(12px,.9vw,35px);
+ height:auto;
+ display:grid;
+ grid-template-rows:calc(var(--date-font) * 1.35) calc(var(--project-font) * 2.4) calc(var(--vehicle-font) * 2.4) calc(var(--date-font) * 1.45);
+ align-items:start;
+ justify-content:stretch;
+ gap:clamp(3px,.3vh,8px);
+ padding:clamp(8px,.65vw,25px);
+}
+.date{font-size:var(--date-font);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.projectHeader h2{font-size:var(--project-font);line-height:1.18;max-height:calc(var(--project-font) * 2.4);-webkit-line-clamp:2;align-self:start;min-width:0}
+.vehicle{font-size:var(--vehicle-font);line-height:1.18;align-items:flex-start;align-self:center;max-height:calc(var(--vehicle-font) * 2.4);overflow:hidden}
+.vehicle svg{flex:none;margin-top:.12em}
+.vehicle span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.count{font-size:var(--date-font);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.itemRow strong{min-width:2.4em}
+.ready,.readyMuted{padding:1.5em .5em}

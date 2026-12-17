@@ -13,7 +13,8 @@ function idOf(ref:string|null|undefined){const match=ref?.match(/\/(\d+)$/);retu
 export function warehouseProjects(snapshot:TvAgendaSnapshot,date:string){
  const start=amsterdamDayStart(date),end=amsterdamDayStart(addCalendarDays(date,7));
  return snapshot.projects.flatMap(p=>{
-  const periods=p.periods.filter(period=>(usageTimestamp(period.start)??Infinity)<end&&(usageTimestamp(period.end)??-Infinity)>start);
+  // Packing is for new starts in the upcoming calendar window, not projects already underway.
+  const periods=p.periods.filter(period=>{const from=usageTimestamp(period.start);return from!==null&&from>=start&&from<end&&(usageTimestamp(period.end)??-Infinity)>from;});
   if(!periods.length)return [];
   return [{...p,periods,start:periods.map(x=>x.start).sort((a,b)=>Date.parse(a)-Date.parse(b))[0]}];
  }).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start)||a.id-b.id);
@@ -91,7 +92,7 @@ export function warehousePages(projects:WarehouseProject[],capacity:number){
  for(let i=0;i<projects.length;i+=4){
   const group=projects.slice(i,i+4).map(project=>({project,pages:materialPages(project.items,capacity)}));
   const parts=Math.max(...group.map(g=>g.pages.length));
-  for(let part=0;part<parts;part++)result.push({columns:group.map(g=>({project:g.project,rows:g.pages[part]??[],part,parts:g.pages.length}))});
+  for(let part=0;part<parts;part++)result.push({columns:group.map(g=>{const shown=Math.min(part,g.pages.length-1);return {project:g.project,rows:g.pages[shown],part:shown,parts:g.pages.length};})});
  }
  return result;
 }
