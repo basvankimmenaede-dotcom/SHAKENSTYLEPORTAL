@@ -405,7 +405,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
       &&item?.total_amount!==null&&item?.total_amount!==undefined
       &&Math.abs(audit.gross-item.total_amount)>0.02);
     const lineMismatch=Boolean(audit?.lines.some(row=>!row.verified));
-    const financialTone=amountMismatch||lineMismatch?'danger':audit?.verifiedTotal?'success':'warning';
+    const financialTone=amountMismatch?'danger':lineMismatch?'danger':audit?.verifiedTotal?'success':'warning';
     const financialLabel=amountMismatch||lineMismatch?'Bedrag wijkt af':audit?.verifiedTotal?'Bedrag klopt':'Bedrag controleren';
     const checks=item?.preview_comparison?.projects||[];
     const shiftDifference=Boolean(audit?.warnings.some(w=>/werktijden komen niet overeen/i.test(w)))||checks.some(p=>p.status==='difference'&&p.plannedShifts>0&&p.submittedShifts>=p.plannedShifts||p.rateStatus==='difference'
