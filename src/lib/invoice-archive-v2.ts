@@ -17,7 +17,7 @@ export function archiveGroup(r:ArchiveRow,f:ArchiveFilters){
 export function selectArchiveRows(rows:ArchiveRow[],f:ArchiveFilters,categoryCodes?:Set<string>){
  const search=norm(f.q),project=norm(f.project);
  return rows.filter(r=>{
-  if(f.status!=='all'&&(f.status==='other'?Boolean(r.invoiceId):r.status!==f.status))return false;
+  if(f.status!=='all'&&(f.status==='other'?Boolean(r.invoiceId)||r.status==='rejected':r.status!==f.status))return false;
   if(f.party!=='all'&&r.party!==f.party||f.partyId&&r.partyId!==f.partyId||f.kind!=='all'&&r.kind!==f.kind||f.scope!=='all'&&r.projectScope!==f.scope)return false;
   if(f.category&&!(categoryCodes?.has(r.categoryCode||'')??r.categoryCode===f.category))return false;
   if(f.approver&&r.firstBy!==f.approver&&r.secondBy!==f.approver)return false;
@@ -35,3 +35,4 @@ export function selectArchiveRows(rows:ArchiveRow[],f:ArchiveFilters,categoryCod
 export function archiveQueryString(f:ArchiveFilters){const q=new URLSearchParams();for(const [k,v] of Object.entries(f))if(v&&v!=='all'&&v!=='none')q.set(k,v);return q.toString();}
 export const archiveKindLabel:Record<ArchiveKind,string>={invoice:'Factuur',receipt:'Bonnetje',evidence:'Bewijsstuk',ignored:'Niet relevant / duplicaat',unclassified:'Niet geclassificeerd',email:'E-mail'};
 export const archiveStatusLabel=(status:string)=>status==='approved'?'Doorgestuurd':status==='rejected'?'Afgekeurd':status==='in_review'?'Wacht op akkoord':status==='received'?'Ontvangen':status==='correction_needed'||status==='correction_sending'?'Correctie nodig':status==='classified'?'Geclassificeerd':'Gearchiveerd';
+

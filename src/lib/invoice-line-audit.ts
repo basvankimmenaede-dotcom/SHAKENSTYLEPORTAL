@@ -19,6 +19,13 @@ function rateFor(raw:string,q:number,net:number):number|null{
  const valid=[...new Set(values.filter((v):v is number=>v!==null&&Number.isFinite(v)&&v>=0&&Math.abs(round(q*v)-net)<=0.02))];
  return valid.length===1?valid[0]:null;
 }
+/** Read a plainly formatted rate even when the supplier's multiplication is wrong.
+ * Do not interpret ambiguous three-decimal/thousands notation without reconciliation. */
+function statedRate(raw:string,q:number,net:number):number|null{
+ const verified=rateFor(raw,q,net);
+ if(verified!==null)return verified;
+ return /^\d+(?:[.,]\d{1,2})?$/.test(raw)?eur(raw):null;
+}
 function clockDifference(desc:string,q:number){
  const m=desc.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
  if(!m)return null;
@@ -48,16 +55,19 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
   const row=rows[i];if(totalStart.test(row))continue;
   const future=rows.slice(i+1,i+7);
   // A date/start/end/quantity/rate/net row below an explicitly described job (e.g. split table).
-  const split=splitHeader>=0&&i>splitHeader?row.match(/^(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2})\s+([0-2]?\d:[0-5]\d)\s*[-–—]?\s*([0-2]?\d:[0-5]\d)\s+(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:u(?:ur|ren)?|hours?|hrs?)?\s*€\s*(\d[\d.,]*)\s+€\s*(\d[\d.,]*)(?:-)?(?:\s+(\d{1,2})\s*%)?$/i):null;
+  const split=splitHeader>=0&&i>splitHeader?row.match(/^(?:(.*?)\s+)?(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2})\s+([0-2]?\d:[0-5]\d)\s*[-–—]?\s*([0-2]?\d:[0-5]\d)\s+(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:u(?:ur|ren)?|hours?|hrs?)?\s*€\s*(\d[\d.,]*)\s+€\s*(\d[\d.,]*)(?:-)?(?:\s+(\d{1,2})\s*%)?$/i):null;
   if(split){
-   const q=hours(split[4]),net=eur(split[6]);
+   const q=hours(split[5]),net=eur(split[7]);
    const before=rows.slice(Math.max(splitHeader+1,i-3),i);
-   const desc=before.filter(x=>!totalStart.test(x)&&!/\d{1,2}:\d{2}.*€/.test(x)).join(' ');
+   const preceding:string[]=[];
+   for(let j=before.length-1;j>=0;j--){if(totalStart.test(before[j])||/\d{1,2}:\d{2}.*€/.test(before[j]))break;preceding.unshift(before[j]);}
+   const desc=split[1]?.trim()||preceding.join(' ');
    if(q!==null&&net!==null&&desc){
-    const rate=rateFor(split[5],q,net),project=relevantProject(desc,distinct);
-    items.push({kind:'hours',description:desc.slice(0,120),quantity:q,unitPrice:rate,net,vatRate:split[7]?Number(split[7]):null,projectNumber:project,verified:rate!==null,source:row});
-    const difference=clockDifference(split[2]+'-'+split[3],q);if(difference)warnings.push(difference);
-    if(rate===null)warnings.push('Uurtarief en subtotaal komen niet overeen.');
+    const rate=statedRate(split[6],q,net),project=relevantProject(desc,distinct);
+    const valid=rateFor(split[6],q,net)!==null;
+    items.push({kind:'hours',description:desc.slice(0,120),quantity:q,unitPrice:rate,net,vatRate:split[8]?Number(split[8]):null,projectNumber:project,verified:valid,source:row});
+    const difference=clockDifference(split[3]+'-'+split[4],q);if(difference)warnings.push(difference);
+    if(!valid)warnings.push('Uurtarief en regelbedrag komen niet overeen: '+q+' × '+(rate===null?'onduidelijk tarief':rate.toFixed(2))+' = '+(rate===null?'onbekend':round(q*rate).toFixed(2))+'; op de PDF '+net.toFixed(2)+'.');
     continue;
    }
   }
@@ -67,9 +77,23 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
    const desc=inline[2],q=hours(inline[1]),net=eur(inline[4]);
    const kind:AuditKind|null=/\b(?:reistijd|reisuren|travel time|travel hours?)\b/i.test(desc)?'travel':/\b(?:parkeren|parkeerkosten|parking)\b/i.test(desc)?'parking':/\b(?:kilometers?|km)\b/i.test(desc)?'kilometres':/^(?:x\b)/i.test(desc)?'goods':/\b(?:uur|uren|hours?|hrs?|gewerkt|bartend\w*)\b/i.test(desc)?'hours':null;
    if(kind&&q!==null&&net!==null){
-    const rate=rateFor(inline[3],q,net);
-    items.push({kind,description:desc.slice(0,120),quantity:q,unitPrice:rate,net,vatRate:Number(inline[5]),projectNumber:relevantProject(desc,distinct),verified:rate!==null,source:row});
-    if(rate===null)warnings.push('Tarief en regelbedrag komen niet overeen: '+desc.slice(0,70));
+    const rate=statedRate(inline[3],q,net),valid=rateFor(inline[3],q,net)!==null;
+    items.push({kind,description:desc.slice(0,120),quantity:q,unitPrice:rate,net,vatRate:Number(inline[5]),projectNumber:relevantProject(desc,distinct),verified:valid,source:row});
+    if(!valid)warnings.push('Tarief en regelbedrag komen niet overeen: '+desc.slice(0,70));
+    if(kind==='hours'){const difference=clockDifference(desc,q);if(difference)warnings.push(difference);}
+    continue;
+   }
+  }
+  // Explicit hours and price, even without a separate VAT column. These are stated values,
+  // not proof of actual elapsed hours, and never mean a fixed-price service is hourly.
+  const explicitHours=row.match(/^(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:u(?:ur|ren)?|hours?|hrs?)\b\s+(.+?)\s+€\s*(\d[\d.,]*)\s+€\s*(\d[\d.,]*)(?:-)?$/i);
+  if(explicitHours){
+   const q=hours(explicitHours[1]),net=eur(explicitHours[4]),desc=explicitHours[2];
+   if(q!==null&&net!==null){
+    const rate=statedRate(explicitHours[3],q,net),valid=rateFor(explicitHours[3],q,net)!==null;
+    const kind:AuditKind=/\b(?:reistijd|reisuren|travel time|travel hours?)\b/i.test(desc)?'travel':'hours';
+    items.push({kind,description:desc.slice(0,120),quantity:q,unitPrice:rate,net,vatRate:null,projectNumber:relevantProject(desc,distinct),verified:valid,source:row});
+    if(!valid)warnings.push('Tarief en regelbedrag komen niet overeen: '+desc.slice(0,70));
     if(kind==='hours'){const difference=clockDifference(desc,q);if(difference)warnings.push(difference);}
     continue;
    }
@@ -125,7 +149,8 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
     items.push({kind,description:desc.replace(/€.*$/,'').trim().slice(0,120),quantity,
      unitPrice:kind!=='hours'&&quantity===1?net:unit,net,vatRate:null,
      projectNumber:relevantProject(desc,distinct),verified:valid,source:row});
-    if(!valid)warnings.push('Tarief niet bewezen voor '+desc.slice(0,70));
+    if(!valid)warnings.push('Tarief en regelbedrag komen niet overeen voor '+desc.slice(0,70));
+    if(kind==='hours'){const difference=clockDifference(desc,quantity);if(difference)warnings.push(difference);}
    }
   }
  }
@@ -147,8 +172,10 @@ export function auditInvoiceText(text:string,projects:string[]=[],reportedGross:
    const m=numeric[0]!,qty=hours(m[1]),rate=eur(m[2]),net=eur(m[4]),vatRate=Number(m[3]);
    if(qty===null||rate===null||net===null||rate<=0)continue;
    const elapsed=((Number(time[3])*60+Number(time[4])-Number(time[1])*60-Number(time[2])+1440)%1440)/60;
-   if(Math.abs(qty-elapsed)>0.05||Math.abs(round(qty*rate)-net)>0.02)continue;
-   items.push({kind:'hours',description:block[0],quantity:qty,unitPrice:rate,net,vatRate,projectNumber:project,verified:true,source});
+   const valid=Math.abs(round(qty*rate)-net)<=0.02;
+   if(Math.abs(qty-elapsed)>0.05)warnings.push('Vermelde werktijden komen niet overeen met '+qty+' gefactureerde uur. Controleer pauze of extra uren.');
+   if(!valid)warnings.push('Tarief en regelbedrag komen niet overeen voor project '+project+'.');
+   items.push({kind:'hours',description:block[0],quantity:qty,unitPrice:rate,net,vatRate,projectNumber:project,verified:valid,source});
   }
  }
  // Only attribute unlabelled billed hours to a single project when the invoice
@@ -221,4 +248,15 @@ export function auditedProjectValues(audit:InvoiceLineAudit,projectNumber:string
   hourly_rate:work.length&&rates.every(x=>x!==null&&Math.abs((x||0)-(rates[0]||0))<0.01)?rates[0]:null,
   expenses_amount:cost.length&&cost.every(x=>x.verified)?round(cost.reduce((s,x)=>s+x.net,0)):null
  };
+}
+
+
+/** Clearly printed quantities/rates; may disagree with arithmetic or worked-time reports.
+ * No inferred rates, charges, or project assignments. Caller must surface warnings. */
+export function statedProjectHours(audit:InvoiceLineAudit,projectNumber:string):{work_hours:number;hourly_rate:number|null}|null{
+ const work=audit.lines.filter(x=>x.kind==='hours'&&x.projectNumber===projectNumber);
+ if(!work.length)return null;
+ const rates=work.map(x=>x.unitPrice);
+ return {work_hours:round(work.reduce((sum,row)=>sum+row.quantity,0)),
+  hourly_rate:rates.every(x=>x!==null&&Math.abs((x||0)-(rates[0]||0))<0.01)?rates[0]:null};
 }

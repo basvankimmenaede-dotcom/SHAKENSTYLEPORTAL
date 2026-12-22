@@ -41,6 +41,21 @@ function displayDate(date:string|null){return date?new Date(date).toLocaleString
 function statusLabel(status:string){
  return status==='linked'?'Gekoppeld':status==='extracted'?'Uitgelezen':status==='needs_review'?'Controle nodig':status==='failed'?'Uitlezen mislukt':status==='no_pdf'?'Geen PDF':status==='too_large'?'Te groot':'Ontvangen';
 }
+function RejectAttachment({messageId,index,busy,run}:{messageId:string;index:number;busy:boolean;run:(id:string,payload:Record<string,unknown>)=>Promise<void>}){
+ const [open,setOpen]=useState(false),[reason,setReason]=useState('');
+ return <div className="invoiceApprovalCorrection">
+  {!open?<button type="button" className="button secondary" style={{color:'#dc2626'}} disabled={busy} onClick={()=>setOpen(true)}>Afkeuren</button>:
+   <div role="group" aria-label="Factuur afkeuren">
+    <strong>Factuur afkeuren</strong>
+    <label>Reden (optioneel)<textarea className="input" rows={2} maxLength={1500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+    <small>Alleen deze PDF gaat als afgekeurd naar het archief. Er wordt geen e-mail verstuurd.</small>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+     <button type="button" className="button secondary" disabled={busy} onClick={()=>setOpen(false)}>Annuleren</button>
+     <button type="button" className="button" style={{background:'#b91c1c',color:'#fff'}} disabled={busy} onClick={()=>void run(messageId,{action:'reject_attachment',attachmentIndex:index,reason})}>Afkeuring bevestigen</button>
+    </div>
+   </div>}
+ </div>;
+}
 function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categories,canManage,run,busy,openPdf,bookMode=false}:{
  item:Extraction;review:AttachmentReview|null;linkedOptions:{id:string;filename:string}[];bookMode?:boolean;
  members:Member[];suppliers:InvoiceSupplier[];categories:InvoiceCategory[];canManage:boolean;
@@ -103,7 +118,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
  const amountIsDifferent=Boolean(item.audit&&item.audit.gross!==null
   &&amountNumber!==null&&Number.isFinite(amountNumber)
   &&Math.abs(item.audit.gross-amountNumber)>0.02);
- const amountTone=amountIsDifferent?'danger':amountIsCorrect?'success':'warning';
+ const amountTone=amountIsDifferent||Boolean(item.audit?.lines.some(row=>!row.verified))?'danger':amountIsCorrect?'success':'warning';
  if(review)return <div className="invoiceReviewPdf">
   <div className="invoiceReviewPdfTop"><div><FileText size={18}/><strong>{item.filename}</strong></div>
    <button type="button" className="button secondary" onClick={()=>openPdf(item.message_id,item.attachment_index,item.filename)}>PDF bekijken</button>
@@ -147,7 +162,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
      <div className={'invoiceQuickAmount invoiceQuickAmount--'+amountTone}>
       <small>Factuurbedrag</small>
       <strong>{totalAmount!==''&&Number.isFinite(Number(totalAmount))?Number(totalAmount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}):'Niet herkend'}</strong>
-      <small>{amountTone==='success'?'✓ PDF-bedrag klopt':amountTone==='danger'?'✕ Bedragen verschillen':'! Nog te controleren'}</small>
+      <small>{amountTone==='success'?'✓ PDF-bedrag klopt':amountTone==='danger'?'✕ Factuurregels wijken af':'! Nog te controleren'}</small>
      </div>
      <div className={crewNotRecognized?'invoiceQuickCrewMissing':''}><small>{partyType==='crew'?'Bartender':partyType==='supplier'?'Leverancier':'Afzender controleren'}</small><strong>{partyType==='crew'?crewName:vendorName}</strong>
       {crewNotRecognized&&<small>✕ Niet automatisch herkend</small>}
@@ -155,7 +170,8 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
     </div>
     <div className="invoiceQuickProject">
      <span><strong>Project</strong> {projectNumbers.length?projectNumbers.map(n=>'#'+n).join(' · '):'Niet herkend'}</span>
-     {partyType==='crew'&&<span><strong>Werkuren</strong> {totalWork===null?'Niet herkend':totalWork.toLocaleString('nl-NL')+' u'}</span>}
+     {partyType==='crew'&&<span><strong>Gefactureerde uren</strong> {totalWork===null?'Niet herkend':totalWork.toLocaleString('nl-NL')+' u'}</span>}
+     {partyType==='crew'&&<span><strong>Uurtarief</strong> {projectNumbers.map(n=>projectLines[n]?.hourly_rate).filter(Boolean).length?[...new Set(projectNumbers.map(n=>projectLines[n]?.hourly_rate).filter(Boolean))].map(r=>auditEuro(Number(r),true)).join(' / '):'Niet herkend'}</span>}
      {partyType==='crew'&&<span className={'invoiceQuickMatch '+(crewNotRecognized&&!memberId?'danger':sameSuggestedMember&&item.match_strength==='strong'?'verified':'')}>{sameSuggestedMember?(item.match_strength==='strong'?'Sterke match':item.match_strength==='possible'?'Mogelijke match':'Controleer koppeling'):(memberId?'Handmatig gekozen':'Bartender niet herkend')}</span>}
     </div>
     {crewNotRecognized&&canManage&&<p className="invoiceQuickNote">Leg de naam op de factuur en de handelsnaam vast bij het juiste profiel in <Link href="/admin/users/crew" target="_blank" rel="noopener noreferrer">Crewadministratie</Link>. Kies daarna Opnieuw herkennen.</p>}
@@ -191,7 +207,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
       <strong>Herkenningsfout hersteld:</strong> eerder {auditEuro(item.recognition_total_amount)} uitgelezen;
       de PDF en de factuurregels geven {auditEuro(item.audit.gross)} aan.
      </p>}
-    {item.audit.warnings.length>0&&<p className="invoiceAuditAlert invoiceAuditAlert--warning">{item.audit.warnings.slice(0,3).join(' ')}</p>}
+    {item.audit.warnings.length>0&&<p className={'invoiceAuditAlert '+(item.audit.lines.some(row=>!row.verified)||item.audit.warnings.some(w=>/werktijden/.test(w))?'invoiceAuditAlert--danger':'invoiceAuditAlert--warning')}>{item.audit.warnings.join(' ')}</p>}
     {sameSuggestedMember&&projectNumbers.join(',')===(item.project_numbers||[]).join(',')&&item.preview_comparison?.projects.map(p=><div className={'invoiceAuditShift invoiceAuditShift--'+
      (p.status==='difference'||p.rateStatus==='difference'?'danger':p.status==='match'&&p.rateStatus==='match'?'success':'warning')} key={p.projectNumber}>
      <strong>Shiftrapport · #{p.projectNumber}</strong>
@@ -275,6 +291,7 @@ function ExtractedInvoice({item,review,linkedOptions,members,suppliers,categorie
       <Link2 size={15}/> {bookMode?'Koppelen & volgende':partyType==='crew'?'Koppelen aan bartender':'Koppelen aan leverancier'}</button>}</InvoiceBookActions>
    </div>
   </>}
+  {!linked&&canManage&&<InvoiceBookOtherActions bookMode={bookMode}><RejectAttachment messageId={item.message_id} index={item.attachment_index} busy={busy} run={run}/></InvoiceBookOtherActions>}
   <InvoiceBookOtherActions bookMode={bookMode}>{!linked&&<details className={'invoiceQueueMore '+(bookMode?'invoiceBookActionDetails':'')}><summary className={bookMode?'button secondary':undefined}>Andere actie: bonnetje of duplicaat</summary>
    <div className={bookMode?'invoiceBookActionPopover':undefined}><InvoiceAttachmentDecision item={item} review={null} linkedOptions={linkedOptions} canManage={canManage} run={run} busy={busy}/></div>
   </details>}</InvoiceBookOtherActions>
@@ -324,8 +341,8 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
     setHiddenEmailIds(previous=>new Set(previous).add(sourceEmailId));
    }else router.refresh();
    if(payload.action==='extract'||payload.action==='prepare')book.setDirty(false);
-   if(payload.action==='link'||payload.action==='classify'||payload.action==='archive'){
-    const keys=payload.action==='archive'?book.keys.filter(k=>k.startsWith(sourceEmailId+':')):[sourceEmailId+':'+(extractions.find(x=>x.id===(payload.action==='link'?payload.extractionId:id))?.attachment_index??-1)];
+   if(payload.action==='link'||payload.action==='classify'||payload.action==='archive'||payload.action==='reject_attachment'){
+    const keys=payload.action==='archive'?book.keys.filter(k=>k.startsWith(sourceEmailId+':')):[sourceEmailId+':'+(payload.action==='reject_attachment'?Number(payload.attachmentIndex):extractions.find(x=>x.id===(payload.action==='link'?payload.extractionId:id))?.attachment_index??-1)];
     book.finish(keys);
    }
    setNotice(data.message||'Verwerkt.');
@@ -374,6 +391,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
       item?.project_lines?.length&&item.project_lines.every(line=>line.work_hours!==null)
        ?item.project_lines.reduce((sum,line)=>sum+Number(line.work_hours||0),0):null
     );
+    const billedRates=[...new Set((item?.project_lines||[]).flatMap(line=>line.hourly_rate==null?[]:[Number(line.hourly_rate)]))];
     const displayName=item?.suggested_crew_member_id
      ?members.find(m=>m.id===item.suggested_crew_member_id)?.full_name
      :null;
@@ -386,10 +404,11 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
     const amountMismatch=Boolean(audit?.gross!==null&&audit?.gross!==undefined
       &&item?.total_amount!==null&&item?.total_amount!==undefined
       &&Math.abs(audit.gross-item.total_amount)>0.02);
-    const financialTone=amountMismatch?'danger':audit?.verifiedTotal?'success':'warning';
-    const financialLabel=amountMismatch?'Bedrag wijkt af':audit?.verifiedTotal?'Bedrag klopt':'Bedrag controleren';
+    const lineMismatch=Boolean(audit?.lines.some(row=>!row.verified));
+    const financialTone=amountMismatch||lineMismatch?'danger':audit?.verifiedTotal?'success':'warning';
+    const financialLabel=amountMismatch||lineMismatch?'Bedrag wijkt af':audit?.verifiedTotal?'Bedrag klopt':'Bedrag controleren';
     const checks=item?.preview_comparison?.projects||[];
-    const shiftDifference=checks.some(p=>p.status==='difference'&&p.plannedShifts>0&&p.submittedShifts>=p.plannedShifts||p.rateStatus==='difference'
+    const shiftDifference=Boolean(audit?.warnings.some(w=>/werktijden komen niet overeen/i.test(w)))||checks.some(p=>p.status==='difference'&&p.plannedShifts>0&&p.submittedShifts>=p.plannedShifts||p.rateStatus==='difference'
       ||(p.cumulativeOverbilledHours||0)>0.05);
     const shiftMatch=checks.length>0&&checks.every(p=>p.status==='match'&&p.rateStatus==='match');
     const shiftTone=shiftDifference?'danger':shiftMatch?'success':'warning';
@@ -407,12 +426,12 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
       </span>
       <span className="invoiceQueueProject">
        <strong>{projects||'Project onbekend'}</strong>
-       <small>{knownSupplier||proposedSupplier?'Leveranciersfactuur':billed===null||billed===undefined?'Uren onbekend':auditQty(billed)+' uur'}</small>
+       <small>{knownSupplier||proposedSupplier?'Leveranciersfactuur':billed===null||billed===undefined?'Uren onbekend':auditQty(billed)+' uur'+(billedRates.length===1?' · '+auditEuro(billedRates[0],true)+'/u':'')}</small>
       </span>
       <span className="invoiceQueuePrice">{amount===null||amount===undefined?'Bedrag onbekend':auditEuro(Number(amount))}</span>
       <span className="invoiceQueueFlags">
        {review?<span className="invoiceQueueFlag invoiceQueueFlag--neutral">
-        {review.classification==='receipt'?'Bonnetje':review.classification==='ignored'?'Niet relevant':'Bewijsstuk'}
+        {review.classification==='receipt'?'Bonnetje':review.classification==='ignored'?'Niet relevant':review.classification==='rejected'?'Afgekeurd':'Bewijsstuk'}
        </span>:item?.status==='linked'?<span className="invoiceQueueFlag invoiceQueueFlag--neutral">Gekoppeld</span>:
         exactDuplicate?<span className="invoiceQueueFlag invoiceQueueFlag--danger">Mogelijk duplicaat</span>:
         item?.status==='failed'?<span className="invoiceQueueFlag invoiceQueueFlag--danger">PDF mislukt</span>:
@@ -444,6 +463,7 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
          {index>=0&&<button type="button" className="button secondary" onClick={()=>openPdf(mail.id,index,filename)}>PDF bekijken</button>}
          {canManage&&index>=0&&<button type="button" className="button secondary" disabled={Boolean(busy)}
           onClick={()=>run(mail.id,{action:'prepare',attachmentIndex:index})}>Handmatig invullen</button>}
+         {canManage&&index>=0&&<RejectAttachment messageId={mail.id} index={index} busy={Boolean(busy)} run={run}/>}
          <InvoiceBookActions bookMode={book.active}>{canManage&&<button type="button" className="button orange" disabled={Boolean(busy)}
           onClick={()=>run(mail.id,{action:'extract'})}><RefreshCw size={14}/> Automatisch herkennen</button>}</InvoiceBookActions>
         </div>
@@ -497,3 +517,4 @@ export default function InvoiceInboxReview({emails,extractions,reviews,members,s
  </InvoiceBookFrame>;
  return content;
 }
+

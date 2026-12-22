@@ -42,8 +42,9 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
  if(loadError||!extraction)return NextResponse.json({error:'Bijlage niet gevonden.'},{status:404});
  if(action==='reopen'){
   const {data:review}=await db.from('invoice_attachment_reviews')
-   .select('id,billing_status').eq('extraction_id',id).maybeSingle();
+   .select('id,billing_status,classification').eq('extraction_id',id).maybeSingle();
   if(!review)return NextResponse.json({error:'Deze bijlage heeft nog geen keuze.'},{status:409});
+  if(review.classification==='rejected')return NextResponse.json({error:'Een afgekeurde PDF blijft bewaard; voeg een gecorrigeerde versie toe.'},{status:409});
   if(review.billing_status==='included')return NextResponse.json({error:'Haal dit bonnetje eerst uit de klantcalculatie voordat je de keuze terugdraait.'},{status:409});
   const {error}=await db.from('invoice_attachment_reviews').delete().eq('id',review.id).neq('billing_status','included');
   if(error)return NextResponse.json({error:'Keuze herstellen mislukt.'},{status:500});
@@ -100,3 +101,4 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
   kind==='evidence'?'Bewijsstuk aan de bestaande factuur gekoppeld.':'Bijlage als niet relevant geregistreerd.';
  return NextResponse.json({ok:true,message:message+(archived?' E-mail volledig afgehandeld en gearchiveerd.':'')});
 }
+

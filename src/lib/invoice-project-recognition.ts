@@ -1,4 +1,4 @@
-import {auditInvoiceText,auditedProjectValues} from './invoice-line-audit';
+import {auditInvoiceText,auditedProjectValues,statedProjectHours} from './invoice-line-audit';
 /**
  * Pure, deterministic project recognition. Project IDs and invoice numbers are distinct.
  * Never treat arbitrary 5-digit numbers as projects without an explicit label or a catalog match.
@@ -6,7 +6,7 @@ import {auditInvoiceText,auditedProjectValues} from './invoice-line-audit';
 export type InvoiceProjectLine={
  project_number:string;
  work_hours:number|null;
- hourly_rate?:number|null; // invoiced freelancer rate excl. VAT, only if line arithmetic is verified
+ hourly_rate?:number|null; // rate stated on invoice; arithmetic validation is separate
  travel_hours:number|null;
  expenses_amount:number|null;
  source:'pdf_text'|'manual';
@@ -285,6 +285,15 @@ export function recognizeInvoiceProjects(text:string,filename:string,knownNumber
    line.evidence='Rekenkundig geverifieerde factuurregels, zie PDF-overzicht.';
   }
  }
+ if(!audit.verifiedTotal){
+  for(const line of linesOut){
+   const stated=statedProjectHours(audit,line.project_number);
+   if(!stated)continue;
+   line.work_hours=stated.work_hours;
+   if(stated.hourly_rate!==null)line.hourly_rate=stated.hourly_rate;
+   line.evidence='Uit PDF gelezen; bedragen niet volledig geverifieerd. Controleer uren en tarief.';
+  }
+ }
  if(audit.lines.some(item=>item.kind==='hours'&&item.projectNumber===null))
   notes.push('Werkuren zonder bevestigd projectnummer: wijs die eerst aan het juiste project toe.');
  if(audit.status==='partial')notes.push('Niet alle factuurregels zijn rekenkundig bevestigd: '+audit.warnings.slice(0,2).join(' '));
@@ -311,3 +320,4 @@ export function recognizeInvoiceProjects(text:string,filename:string,knownNumber
   notes.push('Factuurnummer '+invoiceId+' is ook een bekend Rentman-projectnummer. Controleer expliciet het project en de gewerkte datum.');
  return {numbers:sorted,lines:linesOut,notes};
 }
+

@@ -9,7 +9,7 @@ import {priorApprovedIdentities,priorConfirmedIdentities,historicalMatches,plann
 
 type Attachment={path:string;filename:string;size:number};
 type RecognitionOptions={force?:boolean;upgrade?:boolean};
-const RECOGNITION_VERSION='local-v4';
+const RECOGNITION_VERSION='local-v5';
 
 /**
  * SHAKENSTYLE recognition: entirely local PDF processing, existing planning, approved invoice history and independent audit. No external AI API.
@@ -34,9 +34,9 @@ export async function processInvoiceMessage(messageId:string,options:Recognition
   if(!attachment.path?.startsWith('incoming/'+messageId+'/')||!attachment.path.endsWith('.pdf'))continue;
   if(reviewedIndexes.has(i)){skipped++;continue;}
   const {data:existing,error:lookupError}=await admin.from('invoice_pdf_extractions')
-   .select('id,status,linked_invoice_id,processing_provider,ai_fields,reviewed_at').eq('message_id',messageId).eq('attachment_index',i).maybeSingle();
+   .select('id,status,linked_invoice_id,processing_provider,ai_fields,reviewed_at,processed_at').eq('message_id',messageId).eq('attachment_index',i).maybeSingle();
   if(lookupError)throw new Error('Factuurverwerking kon niet worden gecontroleerd.');
-  const upgrade=options.upgrade&&existing&&['needs_review','failed'].includes(existing.status)&&existing.processing_provider==='pdf_text'&&!existing.reviewed_at&&existing.ai_fields?.recognition_version?.value!==RECOGNITION_VERSION;
+  const upgrade=options.upgrade&&existing&&['needs_review','failed'].includes(existing.status)&&(existing.processing_provider==='pdf_text'||(existing.processing_provider==='manual'&&!existing.processed_at))&&!existing.reviewed_at&&existing.ai_fields?.recognition_version?.value!==RECOGNITION_VERSION;
   if(existing?.status==='linked'||existing?.linked_invoice_id||existing&&!options.force&&!upgrade){skipped++;continue;}
   const base={
    message_id:messageId,attachment_index:i,
@@ -123,14 +123,18 @@ export async function processPendingInvoicePdfs(limit=2){
   const attachments=(Array.isArray(message.attachments)?message.attachments:[]) as Attachment[];
   if(!attachments.length)continue;
   const {data:extractions,error:lookupError}=await admin.from('invoice_pdf_extractions')
-   .select('attachment_index,status,processing_provider,ai_fields,linked_invoice_id,reviewed_at').eq('message_id',message.id);
+   .select('attachment_index,status,processing_provider,ai_fields,linked_invoice_id,reviewed_at,processed_at').eq('message_id',message.id);
   if(lookupError)throw new Error('PDF-controle is niet beschikbaar.');
-  const indexes=new Set((extractions||[]).map(e=>e.attachment_index));
+  const {data:reviews,error:reviewError}=await admin.from('invoice_attachment_reviews').select('attachment_index').eq('message_id',message.id);
+  if(reviewError)throw new Error('Bijlagencontrole is niet beschikbaar.');
+  const handled=new Set((reviews||[]).map(r=>r.attachment_index));
+  const indexes=new Set([...(extractions||[]).map(e=>e.attachment_index),...handled]);
   const missing=attachments.slice(0,10).some((a,i)=>a.path?.endsWith('.pdf')&&!indexes.has(i));
-  const stale=(extractions||[]).some(e=>['needs_review','failed'].includes(e.status)&&e.processing_provider==='pdf_text'&&!e.linked_invoice_id&&!e.reviewed_at&&e.ai_fields?.recognition_version?.value!==RECOGNITION_VERSION);
+  const stale=(extractions||[]).some(e=>!handled.has(e.attachment_index)&&['needs_review','failed'].includes(e.status)&&(e.processing_provider==='pdf_text'||(e.processing_provider==='manual'&&!e.processed_at))&&!e.linked_invoice_id&&!e.reviewed_at&&e.ai_fields?.recognition_version?.value!==RECOGNITION_VERSION);
   if(!missing&&!stale)continue;
   await processInvoiceMessage(message.id,{upgrade:true});
   done++;
  }
  return done;
 }
+

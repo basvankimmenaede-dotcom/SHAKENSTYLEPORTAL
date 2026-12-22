@@ -457,12 +457,14 @@ test('Do not infer work hours from fixed-price 1x service with a time window',()
  assert.equal(parsed.lines[0].work_hours,null);
  assert.match(parsed.notes.join(' '),/1x is geen uur/);
 });
-test('An hourly quantity is rejected if its price or project cannot be verified',()=>{
+test('Read explicit hourly quantities and rates with mismatched arithmetic but never invent a project',()=>{
  const malformed=['Aantal Beschrijving Bedrag','6,5 uur 11071 | Catering bartender € 40,00 € 280,00',
   'Totaalbedrag excl. btw € 280,00'].join('\n');
  const withoutProject=['Aantal Beschrijving Bedrag','6,5 uur onbekend | Catering bartender € 40,00 € 260,00',
   'Totaalbedrag excl. btw € 260,00'].join('\n');
- assert.equal(recognizeInvoiceProjects(malformed,'invoice.pdf',['11071']).lines[0].work_hours,null);
+ assert.equal(recognizeInvoiceProjects(malformed,'invoice.pdf',['11071']).lines[0].work_hours,6.5);
+ assert.equal(recognizeInvoiceProjects(malformed,'invoice.pdf',['11071']).lines[0].hourly_rate,40);
+ assert.equal(auditInvoiceText(malformed,['11071']).verifiedTotal,false);
  assert.equal(recognizeInvoiceProjects(withoutProject,'invoice.pdf',['11071']).lines.length,0);
 });
 
@@ -673,7 +675,7 @@ test('Multi-line Van Andel style invoice reads €30/hour excl. btw for each pro
  assert.equal(result.lines.find(x=>x.project_number==='11060').work_hours,10.25);
  assert.match(result.notes.join(' '),/4,75 uur.*Tobacco/);
 });
-test('Reject incorrect stuksprijs x quantity, and never take VAT-inclusive amount as hourly price',()=>{
+test('Read stated stuksprijs despite an incorrect multiplication; never use the VAT-inclusive amount as hourly price',()=>{
  const source=[
  'Aantal Beschrijving Bedrag excl. btw Bedrag incl. btw',
  '4 11071 | Catering | Tuschinski 16.00-20.00',
@@ -683,7 +685,8 @@ test('Reject incorrect stuksprijs x quantity, and never take VAT-inclusive amoun
  ].join('\n');
  const parsed=recognizeInvoiceProjects(source,'invoice.pdf',['11071']);
  assert.equal(parsed.lines[0].work_hours,4);
- assert.equal(parsed.lines[0].hourly_rate,null);
+ assert.equal(parsed.lines[0].hourly_rate,30);
+ assert.equal(auditInvoiceText(source,['11071']).verifiedTotal,false);
 });
 
 
@@ -1322,4 +1325,33 @@ test('Conflicting footer legal identities cannot produce an automatic supplier m
  const {readSupplierEvidence,matchSupplier}=loadTypeScriptModule('src/lib/invoice-supplier-recognition.ts');
  const t=['FACTUUR','Hoofdkantoor KvK 12345678 BTW NL123456789B01','Voorbeeldlaan 8','1234 AB Utrecht E info@examplepaint.nl','Factuurnummer 99','Hoofdkantoor KvK 87654321 BTW NL987654321B01','Voorbeeldweg 9','2345 CD Leiden E info@exampleother.nl','Totaalbedrag € 50'].join('\n');
  const e=readSupplierEvidence(t,null,null);assert.ok(e.identityWarning);assert.equal(e.kvk,'');assert.equal(matchSupplier(e,[],false).status,'conflict');
+});
+
+
+test('English job table: keep stated hours and rate independent from arithmetic and time anomalies',()=>{
+ const h='Job Description Date Start End Total Price/Unit Total';
+ for(const rows of [
+  ['11119 | 17.12 | Catering | Example venue','17-12-2026 17:00 23:30 7 €30,00 €21,00'],
+  ['11119 | 17.12 | Catering | 17-12-2026 17:00 23:30 7 €30,00 €21,00','Example venue']
+ ]){
+  const pdf=['Invoice #: EXAMPLE-1','Date: 18-12-2026',h,...rows,'Subtotal €210,00','BTW 21% €44,10','Taxless €','Total €254,10'].join('\n');
+  const audit=auditInvoiceText(pdf,['11119']);
+  assert.equal(audit.lines[0].quantity,7);assert.equal(audit.lines[0].unitPrice,30);
+  assert.equal(audit.lines[0].net,21);assert.equal(audit.gross,254.1);
+  assert.equal(audit.verifiedTotal,false);assert.equal(audit.lines[0].verified,false);
+  assert.ok(audit.warnings.some(w=>/werktijden/.test(w)));
+  const project=recognizeInvoiceProjects(pdf,'invoice.pdf',['11119']).lines[0];
+  assert.equal(project.work_hours,7);assert.equal(project.hourly_rate,30);
+ }
+});
+test('Direct inbox rejection stores only the PDF disposition, not a payable invoice',()=>{
+ const route=fs.readFileSync(path.join(__dirname,'../src/app/api/crew/admin/invoice-extraction/[id]/route.ts'),'utf8');
+ const block=route.slice(route.indexOf("if(action==='reject_attachment')"),route.indexOf("if(action==='prepare')"));
+ assert.match(block,/classification:'rejected'/);assert.match(block,/billing_status:'not_bill'/);
+ assert.match(block,/ignoreDuplicates:true/);assert.match(block,/linked_invoice_id/);
+ assert.doesNotMatch(block,/from\('crew_invoices'\)/);
+ const archive=fs.readFileSync(path.join(__dirname,'../src/lib/invoice-archive-server.ts'),'utf8');
+ assert.match(archive,/status:rejected\?'rejected'/);
+ const processor=fs.readFileSync(path.join(__dirname,'../src/lib/invoice-pdf-extraction.ts'),'utf8');
+ assert.match(processor,/processing_provider==='manual'&&!e.processed_at/);
 });

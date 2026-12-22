@@ -2,7 +2,7 @@
 'use client';
 import {useState} from 'react';
 export type AttachmentReview={id:string;extraction_id:string;message_id:string;attachment_index:number;
- classification:'receipt'|'evidence'|'ignored';merchant:string|null;document_date:string|null;cost_amount:number|null;
+ classification:'receipt'|'evidence'|'ignored'|'rejected';merchant:string|null;document_date:string|null;cost_amount:number|null;
  project_number:string|null;linked_invoice_id:string|null;note:string|null;billing_status:string};
 type Doc={id:string;message_id:string;filename:string;status:string;supplier_name:string|null;total_amount:number|null;
  invoice_date:string|null;project_numbers:string[]};
@@ -19,14 +19,14 @@ export default function InvoiceAttachmentDecision({item,review,linkedOptions,can
  const [linkedInvoiceId,setLinkedInvoiceId]=useState('');
  const [note,setNote]=useState('');
  if(review)return <div className="invoiceReviewHint" style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap',alignItems:'center',marginTop:10}}>
-  <div><strong>{review.classification==='receipt'?'Bonnetje / mogelijke projectkosten':review.classification==='evidence'?'Bewijsstuk bij factuur':'Niet relevant / duplicaat'}</strong>
+  <div><strong>{review.classification==='receipt'?'Bonnetje / mogelijke projectkosten':review.classification==='evidence'?'Bewijsstuk bij factuur':review.classification==='rejected'?'Afgekeurd':'Niet relevant / duplicaat'}</strong>
    <div style={{fontSize:12,marginTop:3}}>{review.classification==='receipt'?
     (review.merchant||item.filename)+' · '+(review.cost_amount===null?'Bedrag onbekend':Number(review.cost_amount).toLocaleString('nl-NL',{style:'currency',currency:'EUR'}))+
     (review.project_number?' · project #'+review.project_number:' · nog niet toegewezen')+
     ' · '+(review.billing_status==='included'?'doorbelast':review.billing_status==='already_processed'?'al verwerkt':review.billing_status==='not_bill'?'niet doorbelasten':'te beoordelen'):
     review.note||(review.classification==='evidence'?'Bewijsstuk opgeslagen':'Gearchiveerd')}</div>
   </div>
-  {canManage&&review.billing_status!=='included'&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void run(item.id,{action:'reopen'})}>Keuze herstellen</button>}
+  {canManage&&review.billing_status!=='included'&&review.classification!=='rejected'&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void run(item.id,{action:'reopen'})}>Keuze herstellen</button>}
  </div>;
  if(item.status==='linked'||!canManage)return null;
  const canSave=(kind==='receipt'&&merchant.trim()&&amount.trim()!==''&&Number.isFinite(Number(amount))&&Number(amount)>=0&&(!projectNumber||/^\d{4,8}$/.test(projectNumber)))||
@@ -67,3 +67,4 @@ export default function InvoiceAttachmentDecision({item,review,linkedOptions,can
   </div>}
  </div>;
 }
+

@@ -33,6 +33,36 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  const body=await request.json().catch(()=>null);
  const action=body?.action;
  const admin=createAdminClient();
+ if(action==='reject_attachment'){
+  const index=Number(body?.attachmentIndex);
+  const reason=typeof body?.reason==='string'?body.reason.trim():'';
+  if(!Number.isInteger(index)||index<0||index>9||reason.length>1500)
+   return NextResponse.json({error:'Ongeldige bijlage of afkeuringsreden.'},{status:400});
+  const {data:message,error:messageError}=await admin.from('invoice_inbox_messages')
+   .select('attachments,archived_at').eq('id',id).maybeSingle();
+  if(messageError||!message)return NextResponse.json({error:'E-mail niet gevonden.'},{status:404});
+  if(message.archived_at)return NextResponse.json({error:'Deze e-mail is al afgehandeld.'},{status:409});
+  const attachment=Array.isArray(message.attachments)?message.attachments[index]:null;
+  if(!attachment?.path?.startsWith('incoming/'+id+'/')||!attachment.path.endsWith('.pdf'))
+   return NextResponse.json({error:'PDF-bijlage niet gevonden.'},{status:404});
+  // Insert a placeholder only if recognition has not started yet; never overwrite existing fields.
+  const {error:prepareError}=await admin.from('invoice_pdf_extractions').upsert({
+   message_id:id,attachment_index:index,filename:String(attachment.filename||'Factuur.pdf').slice(0,180),
+   storage_path:attachment.path,processing_provider:'manual',status:'needs_review',project_numbers:[],project_lines:[]
+  },{onConflict:'message_id,attachment_index',ignoreDuplicates:true});
+  if(prepareError)return NextResponse.json({error:'Bijlage kon niet worden geregistreerd.'},{status:500});
+  const {data:e,error:eError}=await admin.from('invoice_pdf_extractions')
+   .select('id,status,linked_invoice_id').eq('message_id',id).eq('attachment_index',index).maybeSingle();
+  if(eError||!e)return NextResponse.json({error:'PDF-bijlage niet gevonden.'},{status:404});
+  if(e.status==='linked'||e.linked_invoice_id)return NextResponse.json({error:'Deze factuur is al gekoppeld; keur hem af bij Goedkeuren.'},{status:409});
+  const {error:rejectError}=await admin.from('invoice_attachment_reviews').insert({
+   extraction_id:e.id,message_id:id,attachment_index:index,classification:'rejected',
+   billing_status:'not_bill',note:reason||null,reviewed_by:actor
+  });
+  if(rejectError)return NextResponse.json({error:rejectError.code==='23505'?'Deze bijlage is al afgehandeld.':'Afkeuren mislukt.'},{status:rejectError.code==='23505'?409:500});
+  try{await archiveInvoiceEmailWhenReviewed(id);}catch(e){console.error('Archive after rejection failed',e);}
+  return NextResponse.json({ok:true,message:'Factuur afgekeurd. De originele PDF is bewaard in het archief; er is geen e-mail verstuurd.'});
+ }
  if(action==='prepare'){
   const index=Number(body?.attachmentIndex);
   if(!Number.isInteger(index)||index<0||index>9)
@@ -118,7 +148,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
   if(!extraction||extraction.status==='linked'||extraction.linked_invoice_id)
    return NextResponse.json({error:'Deze bijlage is al gekoppeld of niet gevonden.'},{status:409});
   const {data:review}=await admin.from('invoice_attachment_reviews').select('id').eq('extraction_id',extractionId).maybeSingle();
-  if(review)return NextResponse.json({error:'Deze bijlage is al als bonnetje, bewijsstuk of niet relevant afgehandeld. Heropen die keuze eerst.'},{status:409});
+  if(review)return NextResponse.json({error:'Deze bijlage is al afgehandeld of afgekeurd. Controleer het archief.'},{status:409});
   // An inactive Rentman planning status must not block accounting for historical or outstanding work.
   // A deleted portal crew profile is not available for new links.
   if(partyType==='crew'&&(!member||member.portal_deleted))
@@ -214,3 +244,4 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
  }
  return NextResponse.json({error:'Ongeldige actie.'},{status:400});
 }
+

@@ -16,13 +16,13 @@ import {categoryLabel,type InvoiceSupplier} from '@/lib/invoice-suppliers';
 import InvoiceOfficeV2Page from '@/components/InvoiceOfficeV2Page';
 import {officeSuppliers,officeCategories} from '@/lib/invoice-office-server';
 import {matchSupplier,readSupplierEvidence} from '@/lib/invoice-supplier-recognition';
-import {auditInvoiceText,auditedProjectValues,type InvoiceLineAudit} from '@/lib/invoice-line-audit';
+import {auditInvoiceText,auditedProjectValues,statedProjectHours,type InvoiceLineAudit} from '@/lib/invoice-line-audit';
 import type {InvoiceProjectLine} from '@/lib/invoice-project-recognition';
 function auditedClaims(rows:unknown,audit:InvoiceLineAudit):InvoiceProjectLine[]{
  const base=(Array.isArray(rows)?rows:[]) as InvoiceProjectLine[];
- if(!audit.verifiedTotal)return base;
  return base.map(line=>{
-  const result=auditedProjectValues(audit,line.project_number);
+  const stated=statedProjectHours(audit,line.project_number);
+  const result=auditedProjectValues(audit,line.project_number)||(stated?{...stated,expenses_amount:null}:null);
   return result?{
    ...line,work_hours:result.work_hours??line.work_hours,
    hourly_rate:result.hourly_rate??line.hourly_rate,
@@ -57,14 +57,14 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
  const db=createAdminClient();
  if(targetId){const {data:target,error}=await db.from('crew_invoices').select('status').eq('id',targetId).maybeSingle();if(error)throw new Error('Factuurlink kon niet worden gecontroleerd.');if(target)view=['approved','rejected'].includes(target.status)?'archive':'approve';}
  if(query.view==='suppliers'||query.view==='settings'||view==='archive')return <InvoiceOfficeV2Page view={query.view==='suppliers'?'suppliers':query.view==='settings'?'settings':'archive'} query={query} canManage={canManage} isAdmin={session.profile.role==='admin'}/>;
- const [config,approvers,membersResult,allSuppliers,imapResult,openCount,archiveCount,inboxCount,categories]=await Promise.all([
+ const [config,approvers,membersResult,allSuppliers,imapResult,openCount,archiveCount,inboxCount,categories,rejectedAttachments]=await Promise.all([
   getInvoiceProcessingSettings(),listEligibleApprovers(),
   db.from('crew_portal_members').select('id,full_name,email,rentman_email,login_email_override,company_name,company_alias,invoice_email,portal_deleted'),
   officeSuppliers(db),
   db.from('invoice_imap_settings').select('username,enabled,tested_at,last_sync_at,last_sync_result').eq('id',1).maybeSingle(),
   db.from('crew_invoices').select('id',{count:'exact',head:true}).in('status',['received','in_review','correction_sending','correction_needed']),
   db.from('crew_invoices').select('id',{count:'exact',head:true}).in('status',['approved','rejected']),
-  db.from('invoice_inbox_messages').select('id',{count:'exact',head:true}).is('archived_at',null),officeCategories(db)
+  db.from('invoice_inbox_messages').select('id',{count:'exact',head:true}).is('archived_at',null),officeCategories(db),db.from('invoice_attachment_reviews').select('id',{count:'exact',head:true}).eq('classification','rejected')
  ]);
  if(membersResult.error)throw new Error('Crewaccounts konden niet worden geladen.');
  const suppliers=allSuppliers.filter(s=>s.active!==false).map(s=>({id:s.id,company_name:s.company_name,contact_email:s.contact_email,default_cost_category:s.default_cost_category,default_category_code:s.default_category_code,active:s.active,aliases:s.aliases,kvk_number:s.kvk_number,vat_number:s.vat_number,invoice_email:s.invoice_email}));
@@ -252,7 +252,7 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
     lastSyncResult={imapResult.data?.last_sync_result||null}/>
   </section>
   <InvoiceOfficeTabs active={view} counts={{
-   open:inboxCount.count||0,approve:openCount.count||0,archive:archiveCount.count||0,
+   open:inboxCount.count||0,approve:openCount.count||0,archive:(archiveCount.count||0)+(rejectedAttachments.count||0),
    differences:view==='differences'?visibleInvoices.length:0
   }}/>
   <form className="invoiceOfficeSearch" method="get" action="/planning/crew-invoices">
@@ -307,3 +307,4 @@ export default async function CrewInvoiceOfficePage({searchParams}:{searchParams
   </>}
  </main>;
 }
+
